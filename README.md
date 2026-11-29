@@ -237,6 +237,16 @@ Copy `mcp/cursor-mcp.example.json` into your Cursor MCP config. Set `OUTBOX_URL`
 
 Enroll always leaves the first touch held. `outbox_review_hold` approves or skips one hold. `outbox_send_approved` processes only the already-approved queue, and only when `confirm` is `send-approved-queue`.
 
+### Reading prospect replies
+
+`outbox_read_replies` reads the active sending inboxes for one campaign (default `aesthetic`) and returns prospect replies. Optional `sequence` keeps one sequence, such as `dp4`, `dp4_b`, `clearview`, or `clearview_b`. `since_hours` defaults to 72 and cannot exceed 336. `limit` defaults to 20 and cannot exceed 50.
+
+Each row includes the mailbox that received the reply, the prospect email and name when known, the sequence, and the step last sent to that person from that mailbox before the reply. Reply text is plain text, trimmed to 8000 characters. The quoted original comes from the reply itself. `send_log` stores the step and subject, not the outbound body, so `sent_body` is null. Each mailbox contributes its newest 100 prospect replies in the window before `limit` is applied.
+
+The tool calls `GET /api/replies`. That route opens each inbox read-only and fetches with `BODY.PEEK`, so it does not mark mail read, move it, delete it, or send anything, and it does not change contact status. Stopping a contact who replied stays on the daily reply cron. A mailbox that cannot be read is listed in `errors`; the other mailboxes are still returned. Seeds, our own domains, and bounce daemons are skipped with the same check the cron uses. That check does not recognize auto-replies or out-of-office.
+
+No new environment variable and no database migration. After this is deployed, restart the process that runs `node mcp/server.mjs` so the new tool shows up. The stdio server is not a separate Vercel function; the inbox read runs on the deployed app, which already has the mailbox passwords.
+
 Run it directly with `node mcp/server.mjs`.
 
 ## API endpoints
@@ -250,6 +260,7 @@ Run it directly with `node mcp/server.mjs`.
 | `/api/overview` | GET | Sequences, sender caps, pipeline counts, held rows |
 | `/api/review` | POST | Approve or skip one held enrollment |
 | `/api/readiness` | GET | Protected, no-send SMTP authentication check |
+| `/api/replies` | GET | Protected read of prospect replies. Sends nothing and changes no contact |
 
 The handlers live under `pages/api/` so their public URLs and request/response
 contracts remain unchanged alongside the App Router dashboard.

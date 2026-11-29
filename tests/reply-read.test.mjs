@@ -360,10 +360,16 @@ test("reply text stays plain, drops the html part, and is trimmed", () => {
   const htmlOnly = [
     "Content-Type: text/html; charset=utf-8",
     "",
-    "<p>See you Tuesday.</p>",
+    "<style>body { color: red }</style>",
+    "<script>alert(1)</script >",
+    "<p>See you Tuesday. Tom &amp; Jerry &amp;lt;3</p>",
   ].join("\r\n");
-  assert.equal(plainTextFromSource(htmlOnly).includes("See you Tuesday."), true);
-  assert.equal(plainTextFromSource(htmlOnly).includes("<p>"), false);
+  const htmlText = plainTextFromSource(htmlOnly);
+  assert.equal(htmlText.includes("See you Tuesday."), true);
+  assert.equal(htmlText.includes("Tom & Jerry &lt;3"), true);
+  assert.equal(htmlText.includes("<p>"), false);
+  assert.equal(htmlText.includes("alert"), false);
+  assert.equal(htmlText.includes("color:"), false);
 
   const longReply = `Content-Type: text/plain\r\n\r\n${"a".repeat(9000)}`;
   assert.equal(splitQuotedReply(plainTextFromSource(longReply)).reply.length, 8000);

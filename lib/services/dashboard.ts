@@ -153,7 +153,7 @@ export type DashboardSender = {
 
 export type DashboardData = {
   activities: DashboardActivity[];
-  brandMetrics: Record<"aesthetic" | "all" | "hvac", DashboardBrandMetrics>;
+  brandMetrics: Record<string, DashboardBrandMetrics>;
   configured: boolean;
   contactCount: number;
   errorMessage: string | null;
@@ -351,9 +351,7 @@ function createEmptyDashboardData(errorMessage: string | null): DashboardData {
   return {
     activities: [],
     brandMetrics: {
-      aesthetic: emptyBrandMetrics(),
       all: emptyBrandMetrics(),
-      hvac: emptyBrandMetrics(),
     },
     configured: false,
     contactCount: 0,
@@ -473,7 +471,10 @@ function addMetric(
   amount = 1,
 ) {
   metrics.all[key] += amount;
-  if (campaign === "aesthetic" || campaign === "hvac") metrics[campaign][key] += amount;
+  if (!campaign || campaign === "all" || campaign === "general") return;
+  const bucket = metrics[campaign] ?? emptyBrandMetrics();
+  bucket[key] += amount;
+  metrics[campaign] = bucket;
 }
 
 export async function getDashboardData(): Promise<DashboardData> {
@@ -720,9 +721,17 @@ export async function getDashboardData(): Promise<DashboardData> {
       };
     });
 
-    const brandMetrics: DashboardData["brandMetrics"] = {
-      aesthetic: emptyBrandMetrics(), all: emptyBrandMetrics(), hvac: emptyBrandMetrics(),
-    };
+    const brandMetrics: DashboardData["brandMetrics"] = { all: emptyBrandMetrics() };
+    for (const sender of senders) {
+      if (sender.campaign && sender.campaign !== "general") {
+        brandMetrics[sender.campaign] ??= emptyBrandMetrics();
+      }
+    }
+    for (const sequence of sequences) {
+      if (sequence.campaign && sequence.campaign !== "general") {
+        brandMetrics[sequence.campaign] ??= emptyBrandMetrics();
+      }
+    }
     for (const row of pipeline) {
       addMetric(brandMetrics, row.campaign, "active", row.active);
       addMetric(brandMetrics, row.campaign, "bounced", row.bounced);

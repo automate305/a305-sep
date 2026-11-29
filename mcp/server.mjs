@@ -35,6 +35,37 @@ const TOOLS = [
     }
   },
   {
+    name: 'outbox_read_replies',
+    description: 'Read recent prospect replies from the active sending inboxes. Does not mark mail read, move it, send anything, or change contact status.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        campaign: { type: 'string', description: 'Campaign slug. Defaults to aesthetic.' },
+        sequence: {
+          type: 'string',
+          description: 'Optional sequence name, such as dp4, dp4_b, clearview, or clearview_b.'
+        },
+        since_hours: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 336,
+          description: 'How far back to read. Defaults to 72. Maximum 336 (14 days).'
+        },
+        limit: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 50,
+          description: 'Maximum replies to return. Defaults to 20. Maximum 50.'
+        },
+        include_bodies: {
+          type: 'boolean',
+          description: 'Include the reply text and the quoted original. Defaults to true.'
+        }
+      },
+      additionalProperties: false
+    }
+  },
+  {
     name: 'outbox_enroll',
     description: 'Add contacts to a sequence. First touches stay held until a person approves them. This does not send mail.',
     inputSchema: {
@@ -169,6 +200,27 @@ async function callTool(name, args) {
   if (name === 'outbox_overview') {
     const campaign = args.campaign ? `?campaign=${encodeURIComponent(args.campaign)}` : ''
     const result = await outbox(`/api/overview${campaign}`)
+    return toolResult(JSON.stringify(result.body), !result.ok)
+  }
+  if (name === 'outbox_read_replies') {
+    const campaign = typeof args.campaign === 'string' && args.campaign.trim()
+      ? args.campaign.trim()
+      : 'aesthetic'
+    if (!/^[a-z0-9_]+$/.test(campaign)) {
+      return toolResult(JSON.stringify({ error: 'Invalid campaign filter' }), true)
+    }
+    const params = new URLSearchParams({ campaign })
+    if (typeof args.sequence === 'string' && args.sequence.trim()) {
+      const sequence = args.sequence.trim()
+      if (!/^[a-z0-9_]+$/.test(sequence)) {
+        return toolResult(JSON.stringify({ error: 'Invalid sequence filter' }), true)
+      }
+      params.set('sequence', sequence)
+    }
+    if (args.since_hours != null && args.since_hours !== '') params.set('since_hours', String(args.since_hours))
+    if (args.limit != null && args.limit !== '') params.set('limit', String(args.limit))
+    if (args.include_bodies === false) params.set('include_bodies', 'false')
+    const result = await outbox(`/api/replies?${params}`)
     return toolResult(JSON.stringify(result.body), !result.ok)
   }
   if (name === 'outbox_enroll') {

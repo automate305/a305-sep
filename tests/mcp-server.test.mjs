@@ -67,11 +67,16 @@ test("lists Outbox tools and refuses a send without the confirm phrase", async (
     "outbox_health",
     "outbox_readiness",
     "outbox_overview",
+    "outbox_read_replies",
     "outbox_enroll",
     "outbox_review_hold",
     "outbox_set_contact_status",
     "outbox_send_approved",
   ]);
+  const readReplies = reader.messages[1].result.tools.find((tool) => tool.name === "outbox_read_replies");
+  assert.equal(readReplies.inputSchema.properties.since_hours.maximum, 336);
+  assert.equal(readReplies.inputSchema.properties.limit.maximum, 50);
+  assert.equal(readReplies.inputSchema.properties.include_bodies.type, "boolean");
   const sendTool = reader.messages[1].result.tools.find((tool) => tool.name === "outbox_send_approved");
   assert.equal(sendTool.inputSchema.properties.campaign.type, "string");
   assert.equal(reader.messages[2].result.isError, true);

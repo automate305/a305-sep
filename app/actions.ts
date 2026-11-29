@@ -17,6 +17,7 @@ import {
   isUsableEnvironmentValue,
   verifySmtpSender,
 } from "@/lib/services/smtp.js";
+import { isOperatingSender, isParkedWithoutCredential } from "@/lib/services/readiness-report.js";
 import { parseContactCsv } from "@/lib/utils/contact-import.js";
 import {
   blankFill,
@@ -92,7 +93,7 @@ export type SmtpReadinessResult = {
     email: string;
     error: string | null;
     provider: string;
-    status: "ready" | "unavailable";
+    status: "needs credentials" | "ready" | "unavailable";
   }>;
 };
 export type { WarmupResult };
@@ -141,16 +142,16 @@ export async function runSmtpReadinessCheck(): Promise<SmtpReadinessResult> {
   const supabase = getSupabaseAdminClient();
   if (!supabase) return { message: "Supabase is not configured.", ready: false, senders: [] };
 
-  const { data: activeSenders, error } = await supabase
+  const { data: senderRows, error } = await supabase
     .from("senders")
     .select("email,name,campaign,host,port,daily_limit,sends_today,warmed,active")
-    .eq("active", true)
-    .gt("daily_limit", 0)
     .order("campaign")
     .order("email");
   if (error) return { message: "Unable to load active mailboxes.", ready: false, senders: [] };
 
-  const senders = await Promise.all((activeSenders || []).map(async (sender) => {
+  const operatingSenders = (senderRows || []).filter((sender) => isOperatingSender(sender));
+  const parkedSenders = (senderRows || []).filter((sender) => isParkedWithoutCredential(sender));
+  const checked = await Promise.all(operatingSenders.map(async (sender) => {
     const passwordName = getSmtpPasswordEnvironmentVariable(sender.email);
     const provider = getSmtpTransportSettings(sender).provider;
     if (!isUsableEnvironmentValue(process.env[passwordName])) {
@@ -163,11 +164,17 @@ export async function runSmtpReadinessCheck(): Promise<SmtpReadinessResult> {
       return { email: sender.email, error: getSmtpVerificationError(verificationError).message, provider, status: "unavailable" as const };
     }
   }));
-  const ready = senders.length > 0 && senders.every((sender) => sender.status === "ready");
+  const needsCredentials = parkedSenders.map((sender) => ({
+    email: sender.email,
+    error: "needs credentials",
+    provider: getSmtpTransportSettings(sender).provider,
+    status: "needs credentials" as const,
+  }));
+  const ready = checked.length > 0 && checked.every((sender) => sender.status === "ready");
   return {
     message: ready ? "SMTP authenticated. No email was sent." : "SMTP is not ready. No email was sent.",
     ready,
-    senders,
+    senders: [...checked, ...needsCredentials],
   };
 }
 

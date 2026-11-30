@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 
-import { createSenderGate } from '../../lib/services/sender-gate.js'
+import { campaignReadyFromVerdicts, createSenderGate } from '../../lib/services/sender-gate.js'
+import { isOperatingSender, isParkedWithoutCredential, needsCredentialsReadinessRow } from '../../lib/services/readiness-report.js'
 import { isUsableEnvironmentValue } from '../../lib/services/smtp.js'
 
 export default async function handler(req, res) {
@@ -45,13 +46,13 @@ export default async function handler(req, res) {
   let senderQuery = supabase
     .from('senders')
     .select('email,name,campaign,host,port,daily_limit,sends_today,warmed,active')
-    .eq('active', true)
-    .gt('daily_limit', 0)
     .order('campaign')
     .order('email')
 
   if (campaign) senderQuery = senderQuery.eq('campaign', campaign)
-  const { data: activeSenders, error: senderError } = await senderQuery
+  const { data: senderRows, error: senderError } = await senderQuery
+  const operatingSenders = (senderRows || []).filter((sender) => isOperatingSender(sender))
+  const parkedSenders = (senderRows || []).filter((sender) => isParkedWithoutCredential(sender))
 
   if (senderError) {
     return res.status(503).json({
@@ -65,18 +66,37 @@ export default async function handler(req, res) {
   // can never say yes to a mailbox the send path would refuse.
   const gate = createSenderGate()
 
-  const senderResults = await Promise.all((activeSenders || []).map(async (sender) => {
+  const operatingResults = await Promise.all(operatingSenders.map(async (sender) => {
+    // A mailbox that is still warming is not a campaign failure and is
+    // not opened over SMTP. The campaign is ready when one warmed
+    // mailbox is permitted.
+    if (!sender.warmed) {
+      return {
+        blockedBy: [],
+        campaign: sender.campaign,
+        credentialConfigured: null,
+        email: sender.email,
+        error: null,
+        ignored: true,
+        permitted: false,
+        provider: null,
+        smtpAuthenticated: null,
+        warmed: false
+      }
+    }
+
     const verdict = await gate.inspectSender(sender)
 
     return {
-      // Readiness asks "permitted", not "sendable": the daily counters
-      // are reset after this check, so today's remaining budget is not
-      // a readiness question.
+      // Readiness asks "permitted", not "sendable". Today's remaining
+      // budget is reset at the start of the weekday cron and is not a
+      // readiness question.
       blockedBy: verdict.permittedBlockedBy,
       campaign: verdict.campaign,
       credentialConfigured: verdict.credentialConfigured,
       email: verdict.email,
       error: verdict.error,
+      ignored: false,
       permitted: verdict.permitted,
       provider: verdict.provider,
       smtpAuthenticated: verdict.smtpAuthenticated,
@@ -84,19 +104,22 @@ export default async function handler(req, res) {
     }
   }))
 
-  const ready = senderResults.length > 0 && senderResults.every(
-    (sender) => sender.permitted
-  )
+  const parkedResults = parkedSenders.map((sender) => needsCredentialsReadinessRow(sender))
+  const senderResults = [...operatingResults, ...parkedResults]
+  const decision = campaignReadyFromVerdicts(senderResults)
+  const ready = decision.ready
 
   return res.status(ready ? 200 : 503).json({
     checkedAt: new Date().toISOString(),
+    ignoredWarming: decision.ignoredWarming,
     ready,
+    readySenderCount: decision.readySenderCount,
     senders: senderResults,
     summary: {
-      authenticated: senderResults.filter((sender) => sender.smtpAuthenticated).length,
-      configured: senderResults.filter((sender) => sender.credentialConfigured).length,
-      total: senderResults.length,
-      warmed: senderResults.filter((sender) => sender.warmed).length
+      authenticated: operatingResults.filter((sender) => sender.smtpAuthenticated).length,
+      configured: operatingResults.filter((sender) => sender.credentialConfigured).length,
+      total: operatingResults.length,
+      warmed: operatingResults.filter((sender) => sender.warmed).length
     }
   })
 }

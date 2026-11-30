@@ -7,6 +7,7 @@ import {
   importContactsAndEnroll,
   type ContactImportState,
 } from "@/app/actions";
+import { brandLabel } from "@/lib/brands";
 import type { DashboardSequence } from "@/lib/services/dashboard";
 
 const initialImportState: ContactImportState = {
@@ -63,7 +64,7 @@ export function ContactEnrollmentPanel({
               <option disabled value="">Choose a sequence</option>
               {activeSequences.map((sequence) => (
                 <option key={sequence.id} value={sequence.id}>
-                  {displaySequenceName(sequence.name)} · {sequence.campaign === "hvac" ? "Automate305" : "Aesthetic Device Pro"}
+                  {displaySequenceName(sequence.name)} · {brandLabel(sequence.campaign)}
                 </option>
               ))}
             </select>

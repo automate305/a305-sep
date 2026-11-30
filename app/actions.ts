@@ -17,10 +17,18 @@ import {
   resolveSmtpPassword,
   verifySmtpSender,
 } from "@/lib/services/smtp.js";
+import { isOperatingSender, isParkedWithoutCredential } from "@/lib/services/readiness-report.js";
 import { parseContactCsv } from "@/lib/utils/contact-import.js";
+import {
+  blankFill,
+  enrichContactsByEmail,
+  fieldsFromEnrichment,
+  getleadsConfigured,
+} from "@/lib/services/getleads.js";
 import { loadSuppressionRows, suppressionBlocks } from "@/lib/services/send-block.js";
 import {
   SUPPRESSION_SOURCES,
+  normalizeEmail,
   parseSuppressionCsv,
   reinstateContact,
   suppressContact,
@@ -85,7 +93,7 @@ export type SmtpReadinessResult = {
     email: string;
     error: string | null;
     provider: string;
-    status: "ready" | "unavailable";
+    status: "needs credentials" | "ready" | "unavailable";
   }>;
 };
 export type { WarmupResult };
@@ -134,16 +142,16 @@ export async function runSmtpReadinessCheck(): Promise<SmtpReadinessResult> {
   const supabase = getSupabaseAdminClient();
   if (!supabase) return { message: "Supabase is not configured.", ready: false, senders: [] };
 
-  const { data: activeSenders, error } = await supabase
+  const { data: senderRows, error } = await supabase
     .from("senders")
     .select("email,name,campaign,host,port,daily_limit,sends_today,warmed,active")
-    .eq("active", true)
-    .gt("daily_limit", 0)
     .order("campaign")
     .order("email");
   if (error) return { message: "Unable to load active mailboxes.", ready: false, senders: [] };
 
-  const senders = await Promise.all((activeSenders || []).map(async (sender) => {
+  const operatingSenders = (senderRows || []).filter((sender) => isOperatingSender(sender));
+  const parkedSenders = (senderRows || []).filter((sender) => isParkedWithoutCredential(sender));
+  const checked = await Promise.all(operatingSenders.map(async (sender) => {
     const { password, variable: passwordName } = resolveSmtpPassword(sender.email);
     const provider = getSmtpTransportSettings(sender).provider;
     if (!isUsableEnvironmentValue(password)) {
@@ -156,11 +164,17 @@ export async function runSmtpReadinessCheck(): Promise<SmtpReadinessResult> {
       return { email: sender.email, error: getSmtpVerificationError(verificationError).message, provider, status: "unavailable" as const };
     }
   }));
-  const ready = senders.length > 0 && senders.every((sender) => sender.status === "ready");
+  const needsCredentials = parkedSenders.map((sender) => ({
+    email: sender.email,
+    error: "needs credentials",
+    provider: getSmtpTransportSettings(sender).provider,
+    status: "needs credentials" as const,
+  }));
+  const ready = checked.length > 0 && checked.every((sender) => sender.status === "ready");
   return {
     message: ready ? "SMTP authenticated. No email was sent." : "SMTP is not ready. No email was sent.",
     ready,
-    senders,
+    senders: [...checked, ...needsCredentials],
   };
 }
 
@@ -252,8 +266,45 @@ export async function reviewHeldMessage(
   if (!data) return { message: "This hold was already reviewed.", ok: false };
 
   revalidatePath("/");
+  revalidatePath("/approvals");
   return {
     message: decision === "approve" ? "Approved for the next send run." : "Skipped and paused.",
+    ok: true,
+  };
+}
+
+export async function approveHeldFirstTouches(sequenceId: string): Promise<HoldReviewResult> {
+  if (!(await hasDashboardAccess())) {
+    return { message: "Dashboard session expired. Unlock it again.", ok: false };
+  }
+  if (!enrollmentIdPattern.test(sequenceId)) {
+    return { message: "Choose a valid sequence.", ok: false };
+  }
+
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) return { message: "Supabase is not configured.", ok: false };
+
+  const { data, error } = await supabase
+    .from("enrollments")
+    .update({
+      next_send_date: getEasternDate(),
+      reviewed_at: new Date().toISOString(),
+      reviewed_by: "dashboard",
+      status: "active",
+    })
+    .eq("sequence_id", sequenceId)
+    .eq("status", "held")
+    .eq("current_step", 1)
+    .select("id");
+
+  if (error) return { message: `Review failed: ${error.message}`, ok: false };
+  const approved = (data || []).length;
+  revalidatePath("/");
+  revalidatePath("/approvals");
+  return {
+    message: approved === 0
+      ? "No held first touches were waiting in that sequence."
+      : `Approved ${approved} held first touch${approved === 1 ? "" : "es"}. No email was sent.`,
     ok: true,
   };
 }
@@ -598,8 +649,55 @@ export async function requestGetLeadsEnrichment(
   if (!(await hasDashboardAccess())) return { message: "Dashboard session expired. Unlock it again.", status: "error" };
   const contactIds = String(formData.get("contactIds") || "").split(",").filter((id) => enrollmentIdPattern.test(id));
   if (contactIds.length === 0 || contactIds.length > 100) return { message: "Choose between 1 and 100 contacts to enrich.", status: "error" };
+  if (!getleadsConfigured()) {
+    return { message: "Add GETLEADS_API_KEY in Vercel, then enrich again. Nothing was changed.", status: "error" };
+  }
+
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) return { message: "Supabase is not configured.", status: "error" };
+
+  const { data: contacts, error } = await supabase
+    .from("contacts")
+    .select("id,email,first_name,last_name,company,title,phone,city,linkedin_url")
+    .in("id", contactIds);
+  if (error) return { message: `Contact lookup failed: ${error.message}`, status: "error" };
+  if (!contacts || contacts.length === 0) return { message: "Those contacts are no longer in Outbox.", status: "error" };
+
+  let results;
+  try {
+    results = await enrichContactsByEmail(contacts.map((contact) => contact.email));
+  } catch (enrichmentError) {
+    return {
+      message: enrichmentError instanceof Error ? enrichmentError.message : "GetLeads failed. Nothing was changed.",
+      status: "error",
+    };
+  }
+
+  const byEmail = new Map(results.map((result: { data?: Record<string, unknown>; email: string }) => [result.email, result]));
+  let updated = 0;
+  let unchanged = 0;
+
+  for (const contact of contacts) {
+    const result = byEmail.get(normalizeEmail(contact.email));
+    const patch = result ? blankFill(contact, fieldsFromEnrichment(result)) : {};
+    if (Object.keys(patch).length === 0) {
+      unchanged += 1;
+      continue;
+    }
+
+    const { error: updateError } = await supabase.from("contacts").update(patch).eq("id", contact.id);
+    if (updateError) {
+      return {
+        message: `Saved ${updated} contact${updated === 1 ? "" : "s"} before a write failed: ${updateError.message}`,
+        status: "error",
+      };
+    }
+    updated += 1;
+  }
+
+  revalidatePath("/contacts");
   return {
-    message: `Selected ${contactIds.length} contact${contactIds.length === 1 ? "" : "s"}. Export them for the Cowork GetLeads run; OUTBOX does not yet have a direct GetLeads API connection, so this safely avoids inventing enrichment data.`,
+    message: `GetLeads filled ${updated} contact${updated === 1 ? "" : "s"}. ${unchanged} had nothing new to store.`,
     status: "success",
   };
 }

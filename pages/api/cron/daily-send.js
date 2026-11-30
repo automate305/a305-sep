@@ -5,22 +5,97 @@ import { outboxRunRecord, recordOutboxRun, resetSendsForEasternDay } from '../..
 import { syncProspectReplies } from '../../../lib/services/reply-sync.js'
 import { isUsableEnvironmentValue } from '../../../lib/services/smtp.js'
 
-// The cron calls this same deployment. The host comes from Vercel or from
-// WEBHOOK_URL, never from the request, so a forged Host header cannot
-// steer the readiness or send fetch.
-export function cronSelfOrigin(environment = process.env) {
-  const vercelHost = String(environment.VERCEL_URL || '').trim()
-  if (/^[a-z0-9.-]+$/i.test(vercelHost) && vercelHost.includes('.')) {
-    return `https://${vercelHost}`
+// The cron calls this same deployment through a public origin. Prefer an
+// explicit OUTBOX_PUBLIC_URL or WEBHOOK_URL, then Vercel's production
+// domain (VERCEL_PROJECT_PRODUCTION_URL). VERCEL_URL is the per-deployment
+// host and sits behind Deployment Protection, so it is only a last resort,
+// with localhost for local/dev. The host never comes from the request, so
+// a forged Host header cannot steer the readiness or send fetch.
+function unwrapEnvironmentValue(value) {
+  return String(value || '')
+    .trim()
+    .replace(/^(["'`])(.*)\1$/, '$2')
+    .trim()
+}
+
+function isLocalHostname(hostname) {
+  return hostname === 'localhost' || hostname === '127.0.0.1'
+}
+
+function originFromExplicitUrl(value) {
+  if (!isUsableEnvironmentValue(value)) return null
+  let raw = unwrapEnvironmentValue(value).replace(/\/+$/, '')
+  if (!raw || raw.startsWith('//')) return null
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(raw)) {
+    const local = /^(localhost|127\.0\.0\.1)(?::\d+)?$/i.test(raw)
+    raw = `${local ? 'http' : 'https'}://${raw}`
   }
 
-  if (!isUsableEnvironmentValue(environment.WEBHOOK_URL)) return null
   try {
-    const url = new URL(environment.WEBHOOK_URL)
-    if (url.protocol !== 'https:') return null
-    return url.origin
+    const url = new URL(raw)
+    if (url.protocol === 'https:' && url.hostname.includes('.')) return url.origin
+    if (url.protocol === 'http:' && isLocalHostname(url.hostname)) return url.origin
+    return null
   } catch {
     return null
+  }
+}
+
+// Vercel publishes these as bare hostnames. A scheme means the value is not
+// the platform variable, so leave it unused instead of following it.
+function originFromBareHost(value) {
+  const host = unwrapEnvironmentValue(value).replace(/\/+$/, '')
+  if (!/^[a-z0-9.-]+$/i.test(host) || !host.includes('.') || host.includes('..')) return null
+  if (host.startsWith('.') || host.endsWith('.')) return null
+  return `https://${host}`
+}
+
+function localDevOrigin(environment) {
+  if (environment.VERCEL || environment.VERCEL_ENV) return null
+  const port = unwrapEnvironmentValue(environment.PORT || '3000')
+  if (!/^\d+$/.test(port)) return 'http://localhost:3000'
+  return `http://localhost:${port}`
+}
+
+function hasConfiguredOrigin(environment) {
+  return [
+    environment.OUTBOX_PUBLIC_URL,
+    environment.WEBHOOK_URL,
+    environment.VERCEL_PROJECT_PRODUCTION_URL,
+    environment.VERCEL_URL
+  ].some((value) => unwrapEnvironmentValue(value))
+}
+
+export function cronSelfOrigin(environment = process.env) {
+  const explicit = originFromExplicitUrl(environment.OUTBOX_PUBLIC_URL)
+    || originFromExplicitUrl(environment.WEBHOOK_URL)
+  if (explicit) return explicit
+
+  const productionHost = originFromBareHost(environment.VERCEL_PROJECT_PRODUCTION_URL)
+  if (productionHost) return productionHost
+
+  const deploymentHost = originFromBareHost(environment.VERCEL_URL)
+  if (deploymentHost) return deploymentHost
+
+  if (hasConfiguredOrigin(environment)) return null
+  return localDevOrigin(environment)
+}
+
+export async function readCronSelfJson(response, { origin, path }) {
+  const contentType = String(response.headers?.get?.('content-type') || '')
+  const status = response.status
+  const target = `${String(origin || '').replace(/\/+$/, '')}${path}`
+  const body = String(await response.text() || '')
+  const trimmed = body.trim()
+  const html = /text\/html/i.test(contentType) || trimmed.startsWith('<')
+  if (html) {
+    throw new Error(`self-call to ${target} returned HTML (status ${status}); likely Vercel Deployment Protection`)
+  }
+
+  try {
+    return JSON.parse(trimmed)
+  } catch {
+    throw new Error(`self-call to ${target} returned non-JSON (status ${status}); likely Vercel Deployment Protection`)
   }
 }
 
@@ -200,11 +275,12 @@ export default async function handler(req, res) {
 
     const readyCampaigns = []
     for (const campaign of replyCleared) {
-      const readinessResponse = await fetch(`${origin}/api/readiness?campaign=${encodeURIComponent(campaign)}`, {
+      const readinessPath = `/api/readiness?campaign=${encodeURIComponent(campaign)}`
+      const readinessResponse = await fetch(`${origin}${readinessPath}`, {
         headers: { 'x-a305-secret': webhookSecret },
         method: 'GET'
       })
-      const readiness = await readinessResponse.json()
+      const readiness = await readCronSelfJson(readinessResponse, { origin, path: readinessPath })
       if (readinessResponse.ok && readiness.ready) readyCampaigns.push(campaign)
       else blockedCampaigns.push({ campaign, readiness })
     }
@@ -223,12 +299,17 @@ export default async function handler(req, res) {
 
     const campaignResults = []
     for (const campaign of readyCampaigns) {
-      const sendResponse = await fetch(`${origin}/api/send?campaign=${encodeURIComponent(campaign)}`, {
+      const sendPath = `/api/send?campaign=${encodeURIComponent(campaign)}`
+      const sendResponse = await fetch(`${origin}${sendPath}`, {
         body: JSON.stringify({}),
         headers: { 'Content-Type': 'application/json', 'x-a305-secret': webhookSecret },
         method: 'POST'
       })
-      campaignResults.push({ campaign, result: await sendResponse.json(), status: sendResponse.status })
+      campaignResults.push({
+        campaign,
+        result: await readCronSelfJson(sendResponse, { origin, path: sendPath }),
+        status: sendResponse.status
+      })
     }
 
     const anySent = campaignResults.some((entry) => (entry.result?.results?.sent?.length || 0) > 0)

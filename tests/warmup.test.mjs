@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { activeWarmupDay, warmupMessage } from "../lib/services/warmup.ts";
+import { TOTAL_WARMUP_DAYS, activeWarmupDay, describeSendError, easternDayStart, warmupMessage, warmupProgress } from "../lib/services/warmup.ts";
 
 // Real send_log history for matt@/tamiko@aestheticdevicepro.com, captured
 // 30 Sep 2026. Active days: Sep 1,2,3,5,6,7,10,23,24 — 9 distinct days,
@@ -228,4 +228,82 @@ test("the send path uses the varied wording and no longer hard-codes one message
   assert.match(source, /warmupMessage\(sender\.name, variant\)/);
   assert.doesNotMatch(source, /subject: "Quick mailbox setup check"/, "the single hard-coded subject must be gone");
   assert.match(source, /subject: "Internal mailbox setup check"/, "the send_log label is unchanged");
+});
+
+
+// ── Start-warmup safety ──────────────────────────────────────────────────────
+test("startWarmup only touches senders that have never started, so it cannot reset a running timer", async () => {
+  const source = await readFile(new URL("../lib/services/warmup.ts", import.meta.url), "utf8");
+  const start = source.slice(source.indexOf("export async function startWarmup"), source.indexOf("export async function startHostingerWarmup"));
+
+  assert.equal((start.match(/\.is\("warmup_started_at", null\)/g) || []).length, 2, "both the select and the update must require warmup_started_at IS NULL");
+});
+
+test("the Google Workspace warmup targets only hello@ and info@, never cam@ or the Hostinger senders", async () => {
+  const source = await readFile(new URL("../lib/services/warmup.ts", import.meta.url), "utf8");
+  const body = source.slice(source.indexOf("export async function startGoogleWorkspaceWarmup"), source.indexOf("export async function runWarmup"));
+
+  assert.match(body, /hello@automate305\.com/);
+  assert.match(body, /info@automate305\.com/);
+  assert.doesNotMatch(body, /cam@|aestheticdevicepro/);
+});
+
+test("the cron never starts a warmup for either provider", async () => {
+  const route = await readFile(new URL("../pages/api/cron/daily-warmup.js", import.meta.url), "utf8");
+
+  assert.doesNotMatch(route, /startGoogleWorkspaceWarmup|startGoogleWarmup/);
+});
+
+// ── Send error text ──────────────────────────────────────────────────────────
+test("a send failure names its code and command, not just the bare message", () => {
+  const timeout = Object.assign(new Error("Timeout"), { code: "ETIMEDOUT", command: "CONN" });
+
+  assert.equal(describeSendError(timeout), "Timeout: ETIMEDOUT during CONN");
+  assert.equal(describeSendError(new Error("boom")), "boom");
+  assert.equal(describeSendError("not an error object"), "SMTP send failed");
+});
+
+test("a failed send tells the operator to check Sent before retrying", async () => {
+  const source = await readFile(new URL("../lib/services/warmup.ts", import.meta.url), "utf8");
+
+  assert.match(source, /Check the mailbox's Sent folder before retrying/);
+});
+
+// ── Board progress ───────────────────────────────────────────────────────────
+const NOW = new Date("2026-11-09T22:00:00Z");
+
+test("the board shows the real sending day, not calendar time since the start date", () => {
+  // matt@/tamiko@: started 7 Sep, 14 real sending days. Calendar math would say 28.
+  const progress = warmupProgress(14, false, "2026-09-07T18:24:39.121Z", NOW);
+
+  assert.equal(progress.warmupDay, 14);
+  assert.equal(progress.projectedGraduation, "2026-11-23T22:00:00.000Z");
+});
+
+test("the estimated graduation is today plus the sending days still needed", () => {
+  assert.equal(warmupProgress(1, false, "2026-11-09T20:52:53Z", NOW).projectedGraduation, "2026-12-06T22:00:00.000Z");
+  assert.equal(warmupProgress(TOTAL_WARMUP_DAYS, false, "2026-09-07T00:00:00Z", NOW).projectedGraduation, "2026-11-09T22:00:00.000Z");
+});
+
+test("eastern midnight uses the America/New_York offset, including standard time", () => {
+  assert.equal(easternDayStart(new Date("2026-01-15T15:00:00Z")), "2026-01-15T00:00:00-05:00");
+  assert.equal(easternDayStart(new Date("2026-07-15T15:00:00Z")), "2026-07-15T00:00:00-04:00");
+  assert.equal(easternDayStart(new Date("2026-11-27T15:00:00Z")), "2026-11-27T00:00:00-05:00");
+  assert.equal(easternDayStart(new Date("2026-01-16T03:30:00Z")), "2026-01-15T00:00:00-05:00");
+});
+
+test("a warmed sender shows the full ramp and no estimate", () => {
+  assert.deepEqual(warmupProgress(null, true, null, NOW), { projectedGraduation: null, warmupDay: TOTAL_WARMUP_DAYS });
+});
+
+test("an unstarted sender, or one whose day could not be read, shows no invented number", () => {
+  assert.deepEqual(warmupProgress(null, false, null, NOW), { projectedGraduation: null, warmupDay: null });
+  assert.deepEqual(warmupProgress(null, false, "2026-09-07T18:24:39Z", NOW), { projectedGraduation: null, warmupDay: null });
+});
+
+test("the dashboard uses activeWarmupDay and no longer does calendar warmup math", async () => {
+  const source = await readFile(new URL("../lib/services/dashboard.ts", import.meta.url), "utf8");
+
+  assert.match(source, /activeWarmupDay\(supabase, sender\.id/);
+  assert.doesNotMatch(source, /86_400_000/);
 });

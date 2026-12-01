@@ -30,7 +30,23 @@ export type WarmupResult = {
   sent: number;
 };
 
-const TOTAL_WARMUP_DAYS = 28;
+export const TOTAL_WARMUP_DAYS = 28;
+
+// What the board shows. The day is the real sending-day count from
+// activeWarmupDay, never calendar time since warmup_started_at, and the
+// graduation date is an estimate that assumes one sending day per calendar day.
+export function warmupProgress(
+  activeDay: number | null,
+  warmed: boolean,
+  startedAt: string | null | undefined,
+  now: Date = new Date(),
+): { projectedGraduation: string | null; warmupDay: number | null } {
+  if (warmed) return { projectedGraduation: null, warmupDay: TOTAL_WARMUP_DAYS };
+  if (!startedAt || activeDay === null) return { projectedGraduation: null, warmupDay: null };
+  const graduation = new Date(now);
+  graduation.setUTCDate(graduation.getUTCDate() + Math.max(TOTAL_WARMUP_DAYS - activeDay, 0));
+  return { projectedGraduation: graduation.toISOString(), warmupDay: activeDay };
+}
 
 // "YYYY-MM-DD" in America/New_York, the calendar day a send counts toward.
 function easternDateKey(date: Date) {
@@ -41,8 +57,23 @@ function easternDateKey(date: Date) {
   return `${value("year")}-${value("month")}-${value("day")}`;
 }
 
-function easternDayStart() {
-  return `${easternDateKey(new Date())}T00:00:00-04:00`;
+// Offset of America/New_York for the civil date that contains `now`.
+// DST transitions are at 02:00 local, so noon UTC on that date is never
+// inside the overlap or the gap.
+export function easternOffset(dateKey: string): string {
+  const probe = new Date(`${dateKey}T12:00:00Z`);
+  const name = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    timeZoneName: "shortOffset",
+  }).formatToParts(probe).find((part) => part.type === "timeZoneName")?.value || "";
+  const match = name.match(/GMT([+-])(\d{1,2})(?::(\d{2}))?/);
+  if (!match) return "-05:00";
+  return `${match[1]}${match[2].padStart(2, "0")}:${match[3] || "00"}`;
+}
+
+export function easternDayStart(now: Date = new Date()): string {
+  const key = easternDateKey(now);
+  return `${key}T00:00:00${easternOffset(key)}`;
 }
 
 function recipients() {
@@ -50,6 +81,13 @@ function recipients() {
     .split(",")
     .map((value) => value.trim().toLowerCase())
     .filter((value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value));
+}
+
+export function describeSendError(error: unknown) {
+  if (!(error instanceof Error)) return "SMTP send failed";
+  const { code, command } = error as Error & { code?: string; command?: string };
+  const detail = [code, command].filter(Boolean).join(" during ");
+  return detail ? `${error.message}: ${detail}` : error.message;
 }
 
 function dailyCap(day: number) {
@@ -149,13 +187,13 @@ export async function startWarmup(senderEmails: string[]): Promise<WarmupResult>
   const supabase = client();
   if (!supabase) return { message: "Supabase is not configured.", ok: false, sent: 0 };
   const { data, error } = await supabase.from("senders").select("id,email,name,host,port,daily_limit,warmed,active,warmup_started_at")
-    .in("email", senderEmails).eq("warmed", false).order("email");
+    .in("email", senderEmails).eq("warmed", false).is("warmup_started_at", null).order("email");
   if (error) return { message: error.message, ok: false, sent: 0 };
   const senders = (data || []) as WarmupSender[];
   if (senders.length !== senderEmails.length) {
     const found = senders.map((s) => s.email);
     const missing = senderEmails.filter((e) => !found.includes(e));
-    return { message: `These senders are missing or already warmed: ${missing.join(", ")}`, ok: false, sent: 0 };
+    return { message: `These senders are missing, already warmed, or already warming: ${missing.join(", ")}. Nothing was changed.`, ok: false, sent: 0 };
   }
   try {
     await Promise.all(senders.map((sender) => verifySmtpSender(sender)));
@@ -163,7 +201,7 @@ export async function startWarmup(senderEmails: string[]): Promise<WarmupResult>
     return { message: "SMTP authentication failed. No warmup was started and no email was sent.", ok: false, sent: 0 };
   }
   const { error: updateError } = await supabase.from("senders").update({ active: true, daily_limit: 2, warmup_started_at: new Date().toISOString() })
-    .in("email", senderEmails).eq("warmed", false);
+    .in("email", senderEmails).eq("warmed", false).is("warmup_started_at", null);
   if (updateError) return { message: `Unable to start warmup: ${updateError.message}`, ok: false, sent: 0 };
   return { message: `${TOTAL_WARMUP_DAYS}-day warmup started for ${senderEmails.length} sender${senderEmails.length === 1 ? "" : "s"}. No email has been sent yet.`, ok: true, sent: 0 };
 }
@@ -171,6 +209,11 @@ export async function startWarmup(senderEmails: string[]): Promise<WarmupResult>
 export async function startHostingerWarmup(): Promise<WarmupResult> {
   return startWarmup(["matt@aestheticdevicepro.com", "tamiko@aestheticdevicepro.com"]);
 }
+
+export async function startGoogleWorkspaceWarmup(): Promise<WarmupResult> {
+  return startWarmup(["hello@automate305.com", "info@automate305.com"]);
+}
+
 
 export async function runWarmup(): Promise<WarmupResult> {
   const seedRecipients = recipients();
@@ -214,7 +257,7 @@ export async function runWarmup(): Promise<WarmupResult> {
         if (logError) throw logError;
         sent += 1;
       } catch (sendError) {
-        return { message: `Warmup stopped after ${sent} send${sent === 1 ? "" : "s"}: ${sendError instanceof Error ? sendError.message : "SMTP send failed"}`, ok: false, progress, sent };
+        return { message: `Warmup stopped after ${sent} send${sent === 1 ? "" : "s"} (${describeSendError(sendError)}). Check the mailbox's Sent folder before retrying.`, ok: false, progress, sent };
       }
     }
     await supabase.from("senders").update({ daily_limit: cap, sends_today: cap - remaining + remaining }).eq("id", sender.id);

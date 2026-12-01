@@ -178,7 +178,9 @@ conservative campaign ramp:
 
 ## Managing replies / bounces
 
-When you see a reply or bounce in the Google Workspace or Hostinger inbox:
+The weekday send reads the sending inboxes first. A message from a contact stops that person's active, held, and paused steps and suppresses the address. The same check runs every day at 7:30 AM ET via `/api/cron/daily-replies`. A permanent SMTP refusal (5xx to the recipient, not an authentication failure) is recorded as a bounce and is not retried the next morning.
+
+The manual endpoint remains for anything the inbox check did not see:
 
 ```bash
 # Someone replied — stop sequence
@@ -227,6 +229,26 @@ marks the enrollment `completed` when no further step exists.
 
 ---
 
+## Outbox MCP
+
+`mcp/server.mjs` is a stdio MCP the agent can use to run Outbox. It calls this app's HTTP API. It does not hold SMTP passwords.
+
+Copy `mcp/cursor-mcp.example.json` into your Cursor MCP config. Set `OUTBOX_URL` to the deployed origin and `OUTBOX_SECRET` to the same value as `WEBHOOK_SECRET`. Keep the secret out of git.
+
+Enroll always leaves the first touch held. `outbox_review_hold` approves or skips one hold. `outbox_send_approved` processes only the already-approved queue, and only when `confirm` is `send-approved-queue`.
+
+### Reading prospect replies
+
+`outbox_read_replies` reads the active sending inboxes for one campaign (default `aesthetic`) and returns prospect replies. Optional `sequence` keeps one sequence, such as `dp4`, `dp4_b`, `clearview`, or `clearview_b`. `since_hours` defaults to 72 and cannot exceed 336. `limit` defaults to 20 and cannot exceed 50.
+
+Each row includes the mailbox that received the reply, the prospect email and name when known, the sequence, and the step last sent to that person from that mailbox before the reply. Reply text is plain text, trimmed to 8000 characters. The quoted original comes from the reply itself. `send_log` stores the step and subject, not the outbound body, so `sent_body` is null. Each mailbox contributes its newest 100 prospect replies in the window before `limit` is applied.
+
+The tool calls `GET /api/replies`. That route opens each inbox read-only and fetches with `BODY.PEEK`, so it does not mark mail read, move it, delete it, or send anything, and it does not change contact status. Stopping a contact who replied stays on the daily reply cron. A mailbox that cannot be read is listed in `errors`; the other mailboxes are still returned. Seeds, our own domains, and bounce daemons are skipped with the same check the cron uses. That check does not recognize auto-replies or out-of-office.
+
+No new environment variable and no database migration. After this is deployed, restart the process that runs `node mcp/server.mjs` so the new tool shows up. The stdio server is not a separate Vercel function; the inbox read runs on the deployed app, which already has the mailbox passwords.
+
+Run it directly with `node mcp/server.mjs`.
+
 ## API endpoints
 
 | Endpoint | Method | Purpose |
@@ -235,7 +257,10 @@ marks the enrollment `completed` when no further step exists.
 | `/api/enroll` | POST | Add contacts to a sequence |
 | `/api/update-status` | POST | Mark replied/bounced/unsubscribed |
 | `/api/health` | GET | Public placeholder-aware config check |
+| `/api/overview` | GET | Sequences, sender caps, pipeline counts, held rows |
+| `/api/review` | POST | Approve or skip one held enrollment |
 | `/api/readiness` | GET | Protected, no-send SMTP authentication check |
+| `/api/replies` | GET | Protected read of prospect replies. Sends nothing and changes no contact |
 
 The handlers live under `pages/api/` so their public URLs and request/response
 contracts remain unchanged alongside the App Router dashboard.

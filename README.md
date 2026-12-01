@@ -261,13 +261,16 @@ Run it directly with `node mcp/server.mjs`.
 | `/api/review` | POST | Approve or skip one held enrollment |
 | `/api/readiness` | GET | Protected, no-send SMTP authentication check |
 | `/api/replies` | GET | Protected read of prospect replies. Sends nothing and changes no contact |
+| `/api/dashboard` | GET | Read-only aggregate data for the operator dashboard |
 
 The handlers live under `pages/api/` so their public URLs and request/response
 contracts remain unchanged alongside the App Router dashboard.
 
-The mutation endpoints and `/api/readiness` require the `x-a305-secret` header.
-`/api/health` is unauthenticated by design and reports booleans only. Values
-copied unchanged from `.env.example` are treated as unconfigured.
+The mutation endpoints, `/api/readiness`, and `/api/dashboard` require the
+`x-a305-secret` header (`/api/dashboard` accepts `DASHBOARD_PASSWORD` if set,
+else `WEBHOOK_SECRET`). `/api/health` is unauthenticated by design and reports
+booleans only. Values copied unchanged from `.env.example` are treated as
+unconfigured.
 
 Run the readiness check only from a trusted terminal. It opens SMTP connections
 and authenticates, but it does not send email:
@@ -276,3 +279,22 @@ and authenticates, but it does not send email:
 curl https://a305-sep.vercel.app/api/readiness \
   -H "x-a305-secret: $WEBHOOK_SECRET"
 ```
+
+---
+
+## Operator dashboard
+
+`/dashboard.html` is a lightweight command center for watching the engine —
+open it in a browser and enter your dashboard key (the value of
+`DASHBOARD_PASSWORD`, or `WEBHOOK_SECRET` if that's unset).
+
+It shows, live from Supabase:
+- **KPIs** — sent today, queued today, active / replied / completed, contacts, unsubscribes, bounces
+- **Pipeline by sequence** — per-sequence funnel across both campaigns
+- **Senders & warmup** — each mailbox's `sends_today / daily_limit` with a warmup bar, grouped by campaign
+- **Today's queue** — who is scheduled to go out today
+- **Recent activity** — the latest sends and their status
+
+All Supabase access is server-side (`/api/dashboard` uses the service key); the
+browser only ever receives aggregated JSON — no secrets, no service key. The key
+you type is kept in that browser's `localStorage` only.

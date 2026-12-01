@@ -214,6 +214,7 @@ export async function startGoogleWorkspaceWarmup(): Promise<WarmupResult> {
   return startWarmup(["hello@automate305.com", "info@automate305.com"]);
 }
 
+
 export async function runWarmup(): Promise<WarmupResult> {
   const seedRecipients = recipients();
   if (seedRecipients.length < 4) return { message: "Four seed inboxes are required. No email was sent.", ok: false, sent: 0 };

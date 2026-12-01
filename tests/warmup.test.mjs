@@ -230,6 +230,7 @@ test("the send path uses the varied wording and no longer hard-codes one message
   assert.match(source, /subject: "Internal mailbox setup check"/, "the send_log label is unchanged");
 });
 
+
 // ── Start-warmup safety ──────────────────────────────────────────────────────
 test("startWarmup only touches senders that have never started, so it cannot reset a running timer", async () => {
   const source = await readFile(new URL("../lib/services/warmup.ts", import.meta.url), "utf8");

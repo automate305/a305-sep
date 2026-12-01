@@ -11,10 +11,10 @@ import {
   setDashboardSession,
 } from "@/lib/services/dashboard-auth";
 import {
-  getSmtpPasswordEnvironmentVariable,
   getSmtpTransportSettings,
   getSmtpVerificationError,
   isUsableEnvironmentValue,
+  resolveSmtpPassword,
   verifySmtpSender,
 } from "@/lib/services/smtp.js";
 import { isOperatingSender, isParkedWithoutCredential } from "@/lib/services/readiness-report.js";
@@ -152,9 +152,9 @@ export async function runSmtpReadinessCheck(): Promise<SmtpReadinessResult> {
   const operatingSenders = (senderRows || []).filter((sender) => isOperatingSender(sender));
   const parkedSenders = (senderRows || []).filter((sender) => isParkedWithoutCredential(sender));
   const checked = await Promise.all(operatingSenders.map(async (sender) => {
-    const passwordName = getSmtpPasswordEnvironmentVariable(sender.email);
+    const { password, variable: passwordName } = resolveSmtpPassword(sender.email);
     const provider = getSmtpTransportSettings(sender).provider;
-    if (!isUsableEnvironmentValue(process.env[passwordName])) {
+    if (!isUsableEnvironmentValue(password)) {
       return { email: sender.email, error: `Missing ${passwordName}`, provider, status: "unavailable" as const };
     }
     try {

@@ -22,6 +22,7 @@ import { blockingSuppression, loadSuppressionRows } from '../../lib/services/sen
 import { isPermanentRecipientFailure } from '../../lib/services/smtp-failure.js'
 import { stopContactForBounce } from '../../lib/services/stop-contact.js'
 import { buildUnsubscribeUrl, getUnsubscribeSigningKey } from '../../lib/services/suppression.js'
+import { selectInChunks } from '../../lib/utils/supabase-in.js'
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -295,11 +296,17 @@ export default async function handler(req, res) {
 
     const contactIds = [...new Set(campaignQueue.map((item) => item.contact_id).filter(Boolean))]
     if (contactIds.length === 0) throw new Error('Queue rows are missing contact ids. No email was sent.')
-    const { data: contactFlags, error: flagError } = await supabase
-      .from('contacts')
-      .select('id,bounced,unsubscribed')
-      .in('id', contactIds)
-    if (flagError) throw new Error('Contact suppression lookup failed. No email was sent.')
+    const { data: contactFlags, error: flagError } = await selectInChunks(
+      (ids) => supabase
+        .from('contacts')
+        .select('id,bounced,unsubscribed')
+        .in('id', ids),
+      contactIds
+    )
+    if (flagError) {
+      console.error('Contact suppression lookup failed:', flagError.message || flagError)
+      throw new Error('Contact suppression lookup failed. No email was sent.')
+    }
     const flagsById = new Map((contactFlags || []).map((contact) => [contact.id, contact]))
     const suppressionRows = await loadSuppressionRows(
       supabase,

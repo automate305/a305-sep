@@ -2,46 +2,61 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { POSTAL_ADDRESS_BY_CAMPAIGN, buildEmailFooter } from "../lib/services/email-footer.js";
+import { EMAIL_FOOTER_TEXT, buildEmailFooter } from "../lib/services/email-footer.js";
 
-const ADDRESS = "Automate305, 12864 Biscayne Blvd, PMB #2203, North Miami, FL 33181";
 const LINK = "https://outbox.automate305.com/api/unsubscribe?token=abc";
+const FOOTER = `\n\n---\n${EMAIL_FOOTER_TEXT}`;
 
-test("both brands end every email with the Automate305 postal address", () => {
-  for (const campaign of ["hvac", "aesthetic"]) {
-    const footer = buildEmailFooter({ campaign, unsubscribeUrl: LINK });
-    assert.ok(footer.endsWith(`Sent by ${ADDRESS}`), `${campaign} footer must end with the address`);
-  }
+function hasVisibleLink(text) {
+  return /https?:\/\//i.test(text) || /<a\s/i.test(text);
+}
+
+test("the footer is the reply-unsubscribe line only", () => {
+  assert.equal(EMAIL_FOOTER_TEXT, 'Not interested? Just reply "unsubscribe" and I\'ll take you off the list.');
+  assert.equal(buildEmailFooter(), FOOTER);
+  // Leftover arguments from the old link-and-address API must not come back.
+  assert.equal(buildEmailFooter({ campaign: "hvac", unsubscribeUrl: LINK }), FOOTER);
+  assert.equal(buildEmailFooter({ campaign: "unknown", unsubscribeUrl: LINK }), FOOTER);
+  assert.equal(buildEmailFooter({ campaign: undefined, unsubscribeUrl: null }), FOOTER);
 });
 
-test("the footer keeps the unsubscribe link and the reply instruction", () => {
-  const withLink = buildEmailFooter({ campaign: "hvac", unsubscribeUrl: LINK });
-  assert.ok(withLink.includes(`Unsubscribe here: ${LINK}`));
-  assert.ok(withLink.includes('Or reply "unsubscribe"'));
+test("generated email bodies have no URL, HTML link, or postal address line", () => {
+  const body = [
+    "Hey Pat,",
+    "",
+    "Would a 15-minute look at the workflow in South Florida be useful?",
+    "",
+    "Camilo | Automate305",
+    "automate305.com",
+  ].join("\n");
+  const text = body + buildEmailFooter();
 
-  const withoutLink = buildEmailFooter({ campaign: "hvac", unsubscribeUrl: null });
-  assert.ok(withoutLink.includes('Reply "unsubscribe"'));
-  assert.ok(withoutLink.endsWith(`Sent by ${ADDRESS}`));
+  assert.equal(hasVisibleLink(text), false);
+  assert.doesNotMatch(text, /https?:\/\//i);
+  assert.doesNotMatch(text, /<a\s/i);
+  assert.doesNotMatch(text, /Sent by /);
+  assert.doesNotMatch(text, /12864 Biscayne/);
+  assert.doesNotMatch(text, /PMB #2203/);
+  assert.doesNotMatch(text, /[—–]/);
+  // A bare domain in the signature is allowed. A scheme or anchor tag is not.
+  assert.match(text, /automate305\.com/);
+  assert.ok(text.endsWith(EMAIL_FOOTER_TEXT));
+  assert.match(text, /\n---\nNot interested\? Just reply "unsubscribe"/);
 });
 
-test("a brand with no address gets no footer, so the message cannot be sent", () => {
-  assert.equal(buildEmailFooter({ campaign: "unknown", unsubscribeUrl: LINK }), null);
-  assert.equal(buildEmailFooter({ campaign: undefined, unsubscribeUrl: LINK }), null);
-  assert.deepEqual(Object.keys(POSTAL_ADDRESS_BY_CAMPAIGN).toSorted(), ["aesthetic", "hvac"]);
-});
-
-test("the footer follows the copy rules: no em dash, no link besides unsubscribe", () => {
-  const footer = buildEmailFooter({ campaign: "aesthetic", unsubscribeUrl: LINK });
-  assert.doesNotMatch(footer, /[—–]/);
-  assert.equal((footer.match(/https?:\/\//g) || []).length, 1);
-});
-
-test("the send handler uses the footer and holds instead of sending without an address", async () => {
+test("the send handler appends the footer and sends a text-only body", async () => {
   const source = await readFile(new URL("../pages/api/send.js", import.meta.url), "utf8");
-  assert.match(source, /buildEmailFooter\(\{ campaign: item\.campaign/);
-  const footerAt = source.indexOf("buildEmailFooter({ campaign");
-  const holdAt = source.indexOf("No sender postal address configured for this brand");
+  const footerAt = source.indexOf("buildEmailFooter(");
   const sendAt = source.indexOf("transporter.sendMail");
-  assert.ok(footerAt !== -1 && holdAt > footerAt && sendAt > holdAt, "the hold must come before sendMail");
-  assert.match(source, /text:\s+body \+ footer/);
+  const textAt = source.indexOf("text:    body + footer");
+  const htmlAt = source.search(/^\s*html\s*:/m);
+
+  assert.ok(footerAt !== -1, "the send path must build the footer");
+  assert.ok(sendAt !== -1 && textAt !== -1 && textAt > sendAt, "sendMail must set text: body + footer");
+  assert.equal(htmlAt, -1, "sendMail must not set an html part");
+  assert.doesNotMatch(source, /body_html/);
+  assert.doesNotMatch(source, /No sender postal address configured for this brand/);
+  assert.match(source, /'List-Unsubscribe'/);
+  assert.match(source, /'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click'/);
+  assert.match(source, /buildUnsubscribeUrl\(item\.email, unsubscribeOrigin\)/);
 });

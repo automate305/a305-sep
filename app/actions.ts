@@ -25,6 +25,7 @@ import {
   fieldsFromEnrichment,
   getleadsConfigured,
 } from "@/lib/services/getleads.js";
+import { loadNotifications, markNotificationsRead } from "@/lib/services/notifications.js";
 import { loadSuppressionRows, suppressionBlocks } from "@/lib/services/send-block.js";
 import {
   SUPPRESSION_SOURCES,
@@ -128,6 +129,22 @@ export async function unlockDashboard(
 
   await setDashboardSession();
   redirect("/");
+}
+
+export type NotificationReadResult = { message: string; ok: boolean };
+
+// Marks bell items read. "all" marks every item the bell currently lists.
+export async function markNotificationsReadAction(keys: string[] | "all"): Promise<NotificationReadResult> {
+  if (!(await hasDashboardAccess())) return { message: "Dashboard session expired. Unlock it again.", ok: false };
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) return { message: "Supabase is not configured.", ok: false };
+  const targetKeys = keys === "all"
+    ? (await loadNotifications(supabase)).items.map((item: { key: string }) => item.key)
+    : keys;
+  const result = await markNotificationsRead(supabase, targetKeys);
+  if (!result.ok) return { message: "Read state could not be saved. Apply the notifications migration.", ok: false };
+  revalidatePath("/", "layout");
+  return { message: `${result.marked} marked read.`, ok: true };
 }
 
 export async function lockDashboard(): Promise<void> {

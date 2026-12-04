@@ -8,11 +8,13 @@ import { approveHeldFirstTouches, lockDashboard, reviewHeldMessage, runDomainAut
 import { BrandSwitcher } from "@/components/dashboard/brand-switcher";
 import { ContactEnrollmentPanel } from "@/components/dashboard/contact-enrollment-panel";
 import { ContactsPagePanel } from "@/components/dashboard/contacts-page-panel";
+import { NotificationBell } from "@/components/dashboard/notification-bell";
 import { SequenceBuilderPanel } from "@/components/dashboard/sequence-builder-panel";
 import { brandCode, brandsFromCampaigns } from "@/lib/brands";
 import type {
   DashboardData,
   DashboardContact,
+  DashboardNotifications,
   DashboardQueueItem,
   DashboardSender,
 } from "@/lib/services/dashboard";
@@ -147,11 +149,13 @@ export function OutreachDashboard({
   contacts,
   dashboardData,
   dashboardDate,
+  notifications,
   view,
 }: {
   contacts: DashboardContact[];
   dashboardData: DashboardData;
   dashboardDate: string;
+  notifications: DashboardNotifications;
   view: DashboardView;
 }) {
   const router = useRouter();
@@ -314,7 +318,7 @@ export function OutreachDashboard({
       <main className="dashboard-workspace" id="overview">
         <header className="dashboard-header">
           <div><p className="eyebrow">{dashboardDate}</p><h1 className="outbox-wordmark">outbox</h1><p>Multi-brand sending, approvals, and mailbox health in one place.</p></div>
-          <div className="header-meta"><span className="live-indicator"><i />LIVE DATA</span><small>Updated {formatTimestamp(dashboardData.generatedAt)}</small></div>
+          <div className="header-meta"><div className="header-meta-row"><span className="live-indicator"><i />LIVE DATA</span><NotificationBell notifications={notifications} /></div><small>Updated {formatTimestamp(dashboardData.generatedAt)}</small></div>
         </header>
 
         <div className="dashboard-content">

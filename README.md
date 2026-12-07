@@ -170,9 +170,28 @@ conservative campaign ramp:
 - Set up **SPF, DKIM, and DMARC** on both sending domains before raising limits.
 - Run the protected `/api/readiness` check before enabling campaign sends. It
   authenticates each active positive-limit mailbox without sending a message.
-- Every send includes a one-click `List-Unsubscribe` header (RFC 8058) plus a
-  plain-text unsubscribe line, and honors replies routed to the main inbox.
+- Every sequence send includes `List-Unsubscribe` (an https one-click URL
+  plus `mailto:` to the reply mailbox, subject `unsubscribe`) and, when that
+  URL is https, `List-Unsubscribe-Post: List-Unsubscribe=One-Click`. The
+  visible footer is off unless `EMAIL_FOOTER_ENABLED` or
+  `EMAIL_FOOTER_CAMPAIGNS` turns the reply-only line on. `aesthetic` stays
+  off unless it is named. The header is not affected by that switch.
+- One-click links are signed with `UNSUBSCRIBE_SECRET`, or a key derived from
+  `WEBHOOK_SECRET`. Set `PUBLIC_BASE_URL` or `OUTBOX_PUBLIC_URL` to the https
+  origin that serves `/api/unsubscribe` (production custom domain:
+  `https://outbox.automate305.com`).
+- A reply or mailto whose subject or new text asks to unsubscribe, be removed,
+  or stop marks that contact unsubscribed and stops the sequence. A normal
+  reply still stops the sequence as a reply and does not set the unsubscribe
+  flag. Quoted text is ignored, so an old footer line in the thread does not
+  count.
 - Keep the 3s inter-send throttle (in `pages/api/send.js`) to stay under SMTP limits.
+
+To see the headers on a rendered message without sending mail:
+
+```bash
+node scripts/render-list-unsubscribe.mjs
+```
 
 ---
 
@@ -256,6 +275,7 @@ Run it directly with `node mcp/server.mjs`.
 | `/api/send` | POST | Process today's queue |
 | `/api/enroll` | POST | Add contacts to a sequence |
 | `/api/update-status` | POST | Mark replied/bounced/unsubscribed |
+| `/api/unsubscribe` | GET, POST | Confirm page (GET changes nothing). POST is the signed one-click opt-out |
 | `/api/health` | GET | Public placeholder-aware config check |
 | `/api/overview` | GET | Sequences, sender caps, pipeline counts, held rows |
 | `/api/review` | POST | Approve or skip one held enrollment |

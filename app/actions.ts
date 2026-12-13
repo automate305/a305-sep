@@ -11,10 +11,10 @@ import {
   setDashboardSession,
 } from "@/lib/services/dashboard-auth";
 import {
-  getSmtpPasswordEnvironmentVariable,
   getSmtpTransportSettings,
   getSmtpVerificationError,
   isUsableEnvironmentValue,
+  resolveSmtpPassword,
   verifySmtpSender,
 } from "@/lib/services/smtp.js";
 import { isOperatingSender, isParkedWithoutCredential } from "@/lib/services/readiness-report.js";
@@ -25,6 +25,7 @@ import {
   fieldsFromEnrichment,
   getleadsConfigured,
 } from "@/lib/services/getleads.js";
+import { loadNotifications, markNotificationsRead } from "@/lib/services/notifications.js";
 import { loadSuppressionRows, suppressionBlocks } from "@/lib/services/send-block.js";
 import {
   SUPPRESSION_SOURCES,
@@ -130,6 +131,22 @@ export async function unlockDashboard(
   redirect("/");
 }
 
+export type NotificationReadResult = { message: string; ok: boolean };
+
+// Marks bell items read. "all" marks every item the bell currently lists.
+export async function markNotificationsReadAction(keys: string[] | "all"): Promise<NotificationReadResult> {
+  if (!(await hasDashboardAccess())) return { message: "Dashboard session expired. Unlock it again.", ok: false };
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) return { message: "Supabase is not configured.", ok: false };
+  const targetKeys = keys === "all"
+    ? (await loadNotifications(supabase)).items.map((item: { key: string }) => item.key)
+    : keys;
+  const result = await markNotificationsRead(supabase, targetKeys);
+  if (!result.ok) return { message: "Read state could not be saved. Apply the notifications migration.", ok: false };
+  revalidatePath("/", "layout");
+  return { message: `${result.marked} marked read.`, ok: true };
+}
+
 export async function lockDashboard(): Promise<void> {
   await clearDashboardSession();
   redirect("/");
@@ -152,9 +169,9 @@ export async function runSmtpReadinessCheck(): Promise<SmtpReadinessResult> {
   const operatingSenders = (senderRows || []).filter((sender) => isOperatingSender(sender));
   const parkedSenders = (senderRows || []).filter((sender) => isParkedWithoutCredential(sender));
   const checked = await Promise.all(operatingSenders.map(async (sender) => {
-    const passwordName = getSmtpPasswordEnvironmentVariable(sender.email);
+    const { password, variable: passwordName } = resolveSmtpPassword(sender.email);
     const provider = getSmtpTransportSettings(sender).provider;
-    if (!isUsableEnvironmentValue(process.env[passwordName])) {
+    if (!isUsableEnvironmentValue(password)) {
       return { email: sender.email, error: `Missing ${passwordName}`, provider, status: "unavailable" as const };
     }
     try {

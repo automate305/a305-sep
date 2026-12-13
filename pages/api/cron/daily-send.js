@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 
 import { campaignAutomationEnabled, campaignBlockedBySurbl } from '../../../lib/services/campaign-launch.js'
 import { outboxRunRecord, recordOutboxRun, resetSendsForEasternDay } from '../../../lib/services/outbox-run-log.js'
+import { resumeDueOooEnrollments } from '../../../lib/services/ooo-pause.js'
 import { syncProspectReplies } from '../../../lib/services/reply-sync.js'
 import { isUsableEnvironmentValue } from '../../../lib/services/smtp.js'
 
@@ -172,6 +173,13 @@ export default async function handler(req, res) {
       })
     }
 
+    // Put out-of-office pauses whose resume date (ET) has arrived back to
+    // active before the queue is read, so a resumed step is in today's
+    // queue. It still goes through the reply check below (a human reply
+    // stops it before any send), the suppression check, mailbox caps and
+    // the ramp. A failure here only leaves them paused for another run.
+    const oooResume = await resumeDueOooEnrollments(supabase)
+
     const { data: queuedItems, error: queueError } = await supabase
       .from('todays_queue')
       .select('campaign')
@@ -317,6 +325,7 @@ export default async function handler(req, res) {
       blockedCampaigns,
       blocklistWarnings,
       campaignResults,
+      oooResume,
       replySync,
       reset
     }, {

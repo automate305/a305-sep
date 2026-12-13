@@ -175,13 +175,13 @@ test("the HTML builder escapes quotes in text and links", () => {
 });
 
 // ── Wiring in the send route ────────────────────────────────────────────────
-test("the send route tracks after the postal-address hold and before sendMail", async () => {
+test("the send route tracks after the footer is built and before sendMail", async () => {
   const source = await readFile(new URL("../pages/api/send.js", import.meta.url), "utf8");
-  const holdAt = source.indexOf("No sender postal address configured for this brand");
+  const holdAt = source.indexOf("const footer = buildEmailFooter()");
   const trackAt = source.indexOf("await prepareTracking(");
   const sendAt = source.indexOf("transporter.sendMail");
 
-  assert.ok(holdAt !== -1 && trackAt > holdAt && sendAt > trackAt, "tracking sits between the hold and sendMail");
+  assert.ok(holdAt !== -1 && trackAt > holdAt && sendAt > trackAt, "tracking sits between the footer and sendMail");
   assert.match(source, /getTrackingConfig\(sender\.email\)/);
   assert.match(source, /text:\s+body \+ footer/);
   assert.match(source, /\.\.\.\(tracking\.html \? \{ html: tracking\.html \} : \{\}\)/);

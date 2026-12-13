@@ -446,7 +446,8 @@ export default async function handler(req, res) {
         // message untracked. The send_log id is generated first and doubles as
         // the tracker's message id, so tracker events join straight to the send.
         // (Not the SMTP Message-ID, which send_log.message_id records for
-        // threading.) The footer and unsubscribe link are never rewritten.
+        // threading.) The footer and unsubscribe link are never rewritten. An html
+        // part exists only when TRACKER_OPEN_PIXEL=true; otherwise mail stays text-only.
         const sendLogId = randomUUID()
         const tracking = await prepareTracking({
           config: getTrackingConfig(sender.email),

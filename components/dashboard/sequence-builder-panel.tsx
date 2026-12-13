@@ -4,6 +4,7 @@ import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { saveSequence, type SequenceActionState } from "@/app/actions";
+import { brandLabel } from "@/lib/brands";
 import type { DashboardSequence, DashboardSequenceStep } from "@/lib/services/dashboard";
 
 const initialSequenceState: SequenceActionState = { message: "", status: "idle" };
@@ -152,8 +153,8 @@ export function SequenceBuilderPanel({ sequences }: { sequences: DashboardSequen
                 value={draftSequence.campaign}
                 onChange={(event) => setDraftSequence({ ...draftSequence, campaign: event.target.value })}
               >
-                <option value="hvac">Automate305</option>
-                <option value="aesthetic">Aesthetic Device Pro</option>
+                <option value="hvac">{brandLabel("hvac")}</option>
+                <option value="aesthetic">{brandLabel("aesthetic")}</option>
               </select>
             </label>
             <label className="sequence-description">

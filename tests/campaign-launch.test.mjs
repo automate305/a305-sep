@@ -5,6 +5,7 @@ import {
   campaignAutomationEnabled,
   campaignBlockedBySurbl,
   domainsForCampaign,
+  ignoredSurblDomains,
   surblSendBlock,
 } from "../lib/services/campaign-launch.js";
 
@@ -68,4 +69,45 @@ test("a campaign domain comes from its own senders", () => {
 
   assert.deepEqual(domainsForCampaign(senders, "aesthetic"), ["aestheticdevicepro.com"]);
   assert.deepEqual(domainsForCampaign(senders, "hvac"), ["automate305.com"]);
+});
+
+test("SURBL_IGNORE_DOMAINS lets a listed sending domain through and leaves others blocked", async () => {
+  const senders = [
+    { campaign: "hvac", email: "cam@automate305.com" },
+    { campaign: "aesthetic", email: "matt@aestheticdevicepro.com" },
+  ];
+  let evaluated = [];
+  const evaluate = async (domain) => {
+    evaluated.push(domain);
+    return { lists: [{ list: "SURBL multi", outcome: "listed", reason: "ABUSE (spam/abuse)" }] };
+  };
+
+  const ignoredHvac = await campaignBlockedBySurbl("hvac", senders, {
+    environment: { SURBL_IGNORE_DOMAINS: " Automate305.com, other.test " },
+    evaluate,
+  });
+  assert.equal(ignoredHvac.blocked, false);
+  assert.match(ignoredHvac.warnings[0], /SURBL_IGNORE_DOMAINS/);
+  assert.deepEqual(evaluated, []);
+
+  const listedAesthetic = await campaignBlockedBySurbl("aesthetic", senders, {
+    environment: { SURBL_IGNORE_DOMAINS: "automate305.com" },
+    evaluate,
+  });
+  assert.equal(listedAesthetic.blocked, true);
+  assert.match(listedAesthetic.reason, /aestheticdevicepro.com: SURBL listed/);
+  assert.deepEqual(evaluated, ["aestheticdevicepro.com"]);
+
+  const unset = await campaignBlockedBySurbl("hvac", senders, { environment: {}, evaluate });
+  assert.equal(unset.blocked, true);
+  assert.match(unset.reason, /automate305.com: SURBL listed/);
+});
+
+test("ignoredSurblDomains splits on commas or whitespace and ignores blanks", () => {
+  assert.deepEqual([...ignoredSurblDomains({})], []);
+  assert.deepEqual([...ignoredSurblDomains({ SURBL_IGNORE_DOMAINS: "  " })], []);
+  assert.deepEqual(
+    [...ignoredSurblDomains({ SURBL_IGNORE_DOMAINS: "Automate305.com, Example.COM  other.test" })].sort(),
+    ["automate305.com", "example.com", "other.test"],
+  );
 });

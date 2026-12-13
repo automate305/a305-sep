@@ -420,6 +420,14 @@ alter table enrollments add column if not exists hold_reason text;
 alter table enrollments add column if not exists held_at timestamptz;
 alter table enrollments add column if not exists reviewed_at timestamptz;
 alter table enrollments add column if not exists reviewed_by text;
+-- Out-of-office pause: status 'paused', pause_reason 'ooo', resume_on (ET date).
+alter table enrollments add column if not exists pause_reason text;
+alter table enrollments add column if not exists paused_at timestamptz;
+alter table enrollments add column if not exists resume_on date;
+
+create index if not exists enrollments_ooo_resume_idx
+  on enrollments (resume_on)
+  where status = 'paused' and pause_reason = 'ooo';
 
 create index if not exists enrollments_sequence_id_idx
   on enrollments (sequence_id);
@@ -481,6 +489,30 @@ create table if not exists outbox_run_log (
 
 create index if not exists outbox_run_log_run_at_idx
   on outbox_run_log (run_at desc);
+
+-- ── INBOUND EVENTS & BELL READ STATE ────────────────────────
+create table if not exists inbound_events (
+  id          uuid primary key default gen_random_uuid(),
+  message_key text not null unique,
+  kind        text not null check (kind in ('human_reply', 'auto_reply', 'bounce_hard', 'bounce_soft', 'review')),
+  mailbox     text,
+  from_email  text,
+  contact_id  uuid references contacts(id) on delete set null,
+  received_at timestamptz not null default now(),
+  subject     text,
+  detail      jsonb not null default '{}'::jsonb,
+  created_at  timestamptz not null default now()
+);
+
+create index if not exists inbound_events_received_at_idx
+  on inbound_events (received_at desc);
+create index if not exists inbound_events_contact_id_idx
+  on inbound_events (contact_id);
+
+create table if not exists notification_reads (
+  item_key text primary key,
+  read_at  timestamptz not null default now()
+);
 
 -- ── USEFUL VIEWS ─────────────────────────────────────────────
 
@@ -554,6 +586,8 @@ alter table send_log    enable row level security;
 alter table templates   enable row level security;
 alter table sequences   enable row level security;
 alter table outbox_run_log enable row level security;
+alter table inbound_events enable row level security;
+alter table notification_reads enable row level security;
 
 -- Service-role requests bypass RLS. Browser roles receive no table grants or
 -- permissive policies, so operational data and contact PII stay server-only.
@@ -565,13 +599,13 @@ drop policy if exists "service_role_all" on templates;
 drop policy if exists "service_role_all" on sequences;
 
 revoke all on table senders, contacts, enrollments, send_log, templates,
-  sequences, outbox_run_log from anon, authenticated;
+  sequences, outbox_run_log, inbound_events, notification_reads from anon, authenticated;
 revoke all on table todays_queue, available_senders, pipeline_summary
   from anon, authenticated;
 
 grant usage on schema public to service_role;
 grant select, insert, update, delete on table senders, contacts, enrollments,
-  send_log, templates, sequences, outbox_run_log to service_role;
+  send_log, templates, sequences, outbox_run_log, inbound_events, notification_reads to service_role;
 grant select on table todays_queue, available_senders, pipeline_summary
   to service_role;
 

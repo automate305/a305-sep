@@ -25,6 +25,8 @@ import { isPermanentRecipientFailure } from '../../lib/services/smtp-failure.js'
 import { stopContactForBounce } from '../../lib/services/stop-contact.js'
 import { getTrackingConfig, prepareTracking } from '../../lib/services/tracking.js'
 import { buildUnsubscribeUrl, getUnsubscribeSigningKey } from '../../lib/services/suppression.js'
+import { selectInChunks } from '../../lib/utils/supabase-in.js'
+import { createRunLimitBook } from '../../lib/services/send-windows.js'
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -91,7 +93,7 @@ async function applyRamp(senders) {
 // Warming mailboxes are ignored when the campaign has a warmed sender.
 // They are passed through only when none are warmed, so the refusal still
 // names the mailboxes that are not ready.
-async function pickSender(gate, campaign) {
+async function pickSender(gate, campaign, attachRunLimit) {
   let query = supabase
     .from('senders')
     .select('*')
@@ -105,7 +107,8 @@ async function pickSender(gate, campaign) {
 
   const rows = data || []
   const warmed = rows.filter((sender) => sender.warmed)
-  return gate.selectSender(await applyRamp(warmed.length > 0 ? warmed : rows), campaign)
+  const ramped = (await applyRamp(warmed.length > 0 ? warmed : rows)).map(attachRunLimit)
+  return gate.selectSender(ramped, campaign)
 }
 
 async function stepOneThread(enrollmentId) {
@@ -261,6 +264,10 @@ export default async function handler(req, res) {
       })
     }
 
+    // Freeze each mailbox's window cap from the counts after the daily reset,
+    // so later picks in this request cannot grow the cap.
+    const attachRunLimit = createRunLimitBook()
+
     // 1. Pull today's queue
     const { data: queue, error: qErr } = await supabase
       .from('todays_queue')
@@ -298,11 +305,17 @@ export default async function handler(req, res) {
 
     const contactIds = [...new Set(campaignQueue.map((item) => item.contact_id).filter(Boolean))]
     if (contactIds.length === 0) throw new Error('Queue rows are missing contact ids. No email was sent.')
-    const { data: contactFlags, error: flagError } = await supabase
-      .from('contacts')
-      .select('id,bounced,unsubscribed')
-      .in('id', contactIds)
-    if (flagError) throw new Error('Contact suppression lookup failed. No email was sent.')
+    const { data: contactFlags, error: flagError } = await selectInChunks(
+      (ids) => supabase
+        .from('contacts')
+        .select('id,bounced,unsubscribed')
+        .in('id', ids),
+      contactIds
+    )
+    if (flagError) {
+      console.error('Contact suppression lookup failed:', flagError.message || flagError)
+      throw new Error('Contact suppression lookup failed. No email was sent.')
+    }
     const flagsById = new Map((contactFlags || []).map((contact) => [contact.id, contact]))
     const suppressionRows = await loadSuppressionRows(
       supabase,
@@ -376,10 +389,10 @@ export default async function handler(req, res) {
             continue
           }
           const [ramped] = await applyRamp([stickySender])
-          sender = await gate.selectSender([ramped], item.campaign)
+          sender = await gate.selectSender([attachRunLimit(ramped)], item.campaign)
           replyHeaders = threadHeaders(prior.thread.message_id)
         } else {
-          sender = await pickSender(gate, item.campaign)
+          sender = await pickSender(gate, item.campaign, attachRunLimit)
         }
 
         // Merge template
@@ -422,23 +435,11 @@ export default async function handler(req, res) {
             }
           : { 'List-Unsubscribe': `<${unsubMailto}>` }
 
-        // No postal address for this brand means no send: hold, never mail without one.
-        const footer = buildEmailFooter({ campaign: item.campaign, unsubscribeUrl: unsubUrl })
-        if (footer === null) {
-          await supabase
-            .from('enrollments')
-            .update({
-              status: 'held',
-              hold_reason: 'No sender postal address configured for this brand',
-              held_at: new Date().toISOString()
-            })
-            .eq('id', item.enrollment_id)
-          results.skipped.push({
-            email: item.email,
-            reason: 'No sender postal address configured for this brand'
-          })
-          continue
-        }
+        // Visible footer is reply-only opt-out text. The https unsubscribe
+        // URL stays in List-Unsubscribe headers, never in the body. Campaign
+        // mail is text-only: no html part, so a client cannot render a link
+        // that is not in the plain text.
+        const footer = buildEmailFooter()
 
         // Optional open/click tracking. Off unless TRACKER_API_KEY is set and this
         // sender's domain is in TRACKER_DOMAINS; any tracker failure sends the

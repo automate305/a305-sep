@@ -5,19 +5,23 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { approveHeldFirstTouches, lockDashboard, reviewHeldMessage, runDomainAuthenticationCheck, runSmtpReadinessCheck, runWarmup, startGoogleWarmup, startWarmup, type DomainAuthenticationResult, type DomainCheckEntry, type SmtpReadinessResult, type WarmupResult } from "@/app/actions";
+import { BrandSwitcher } from "@/components/dashboard/brand-switcher";
+import { LinkedInReviewPanel, type LinkedInQueueItem } from "@/components/dashboard/linkedin-review-panel";
 import { ContactEnrollmentPanel } from "@/components/dashboard/contact-enrollment-panel";
 import { ContactsPagePanel } from "@/components/dashboard/contacts-page-panel";
+import { NotificationBell } from "@/components/dashboard/notification-bell";
 import { SequenceBuilderPanel } from "@/components/dashboard/sequence-builder-panel";
+import { brandCode, brandsFromCampaigns } from "@/lib/brands";
 import type {
   DashboardData,
   DashboardContact,
+  DashboardNotifications,
   DashboardQueueItem,
   DashboardSender,
 } from "@/lib/services/dashboard";
 
-export type DashboardView = "activity" | "approvals" | "contacts" | "infrastructure" | "overview" | "pipeline" | "sent" | "sequences";
+export type DashboardView = "activity" | "approvals" | "contacts" | "infrastructure" | "linkedin" | "overview" | "pipeline" | "sent" | "sequences";
 
-type BrandFilter = "aesthetic" | "all" | "hvac";
 type IconName = "activity" | "arrow" | "check" | "clock" | "edit" | "inbox" | "mail" | "pipeline" | "shield" | "users";
 
 const iconPaths: Record<IconName, string> = {
@@ -31,12 +35,6 @@ const iconPaths: Record<IconName, string> = {
   pipeline: "M5 4v16M5 8h8a4 4 0 0 1 4 4v8M13 5l4 3-4 3",
   shield: "M12 3 5 6v5c0 4.6 2.9 8.1 7 10 4.1-1.9 7-5.4 7-10V6l-7-3Z",
   users: "M16 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm8 1a3 3 0 0 1 3 3v2",
-};
-
-const brandLabels: Record<BrandFilter, string> = {
-  aesthetic: "Aesthetic Device Pro",
-  all: "All brands",
-  hvac: "Automate305",
 };
 
 function Icon({ name }: { name: IconName }) {
@@ -100,7 +98,7 @@ function formatShortDate(value: string | null): string {
 }
 
 function BrandBadge({ campaign }: { campaign: string }) {
-  return <span className={`brand-badge ${campaign}`}>{campaign === "hvac" ? "A305" : campaign === "aesthetic" ? "ADP" : "GEN"}</span>;
+  return <span className={`brand-badge ${campaign}`}>{brandCode(campaign)}</span>;
 }
 
 function EmptyState({ copy, title }: { copy: string; title: string }) {
@@ -152,15 +150,21 @@ export function OutreachDashboard({
   contacts,
   dashboardData,
   dashboardDate,
+  linkedinError = null,
+  linkedinItems = [],
+  notifications,
   view,
 }: {
   contacts: DashboardContact[];
   dashboardData: DashboardData;
   dashboardDate: string;
+  linkedinError?: string | null;
+  linkedinItems?: LinkedInQueueItem[];
+  notifications: DashboardNotifications;
   view: DashboardView;
 }) {
   const router = useRouter();
-  const [activeBrand, setActiveBrand] = useState<BrandFilter>("all");
+  const [activeBrand, setActiveBrand] = useState("all");
   const [isReplyPanelOpen, setIsReplyPanelOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const [pendingHoldId, setPendingHoldId] = useState<string | null>(null);
@@ -172,7 +176,17 @@ export function OutreachDashboard({
   const [isReviewPending, startReviewTransition] = useTransition();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
-  const matchesBrand = (campaign: string) => activeBrand === "all" || campaign === activeBrand;
+  const brands = brandsFromCampaigns([
+    ...dashboardData.senders.map((sender) => sender.campaign),
+    ...dashboardData.sequences.map((sequence) => sequence.campaign),
+    ...dashboardData.pipeline.map((row) => row.campaign),
+  ]);
+  const selectedBrand = activeBrand === "all" || brands.some((brand) => brand.id === activeBrand)
+    ? activeBrand
+    : "all";
+  const matchesBrand = (campaign: string) => selectedBrand === "all" || campaign === selectedBrand;
+  const selectedMetrics = dashboardData.brandMetrics[selectedBrand] ?? dashboardData.brandMetrics.all;
+
   const filteredPipeline = dashboardData.pipeline.filter((row) => matchesBrand(row.campaign));
   const filteredHolds = dashboardData.holdQueue.filter((item) => matchesBrand(item.campaign));
   const filteredFirstTouches = dashboardData.heldFirstTouches.filter((item) => matchesBrand(item.campaign));
@@ -186,7 +200,6 @@ export function OutreachDashboard({
   const topScoringSender = filteredSenders
     .filter((sender) => sender.healthScore !== null)
     .toSorted((left, right) => (right.healthScore || 0) - (left.healthScore || 0))[0];
-  const selectedMetrics = dashboardData.brandMetrics[activeBrand];
 
   useEffect(() => {
     if (!selectedQueueItem && !isReplyPanelOpen) return;
@@ -291,6 +304,7 @@ export function OutreachDashboard({
           <Link className={view === "pipeline" ? "active" : ""} href="/pipeline"><Icon name="pipeline" />Pipeline</Link>
           <Link className={view === "sequences" ? "active" : ""} href="/sequences"><Icon name="edit" />Sequences</Link>
           <Link className={view === "approvals" ? "active" : ""} href="/approvals"><Icon name="shield" />Approvals<span>{selectedMetrics.held}</span></Link>
+          <Link className={view === "linkedin" ? "active" : ""} href="/linkedin"><Icon name="users" />LinkedIn</Link>
           <Link className={view === "sent" ? "active" : ""} href="/sent"><Icon name="check" />Sent</Link>
           <Link className={view === "infrastructure" ? "active" : ""} href="/infrastructure"><Icon name="inbox" />Infrastructure</Link>
           <Link className={view === "activity" ? "active" : ""} href="/activity"><Icon name="mail" />Activity</Link>
@@ -310,17 +324,13 @@ export function OutreachDashboard({
       <main className="dashboard-workspace" id="overview">
         <header className="dashboard-header">
           <div><p className="eyebrow">{dashboardDate}</p><h1 className="outbox-wordmark">outbox</h1><p>Multi-brand sending, approvals, and mailbox health in one place.</p></div>
-          <div className="header-meta"><span className="live-indicator"><i />LIVE DATA</span><small>Updated {formatTimestamp(dashboardData.generatedAt)}</small></div>
+          <div className="header-meta"><div className="header-meta-row"><span className="live-indicator"><i />LIVE DATA</span><NotificationBell notifications={notifications} /></div><small>Updated {formatTimestamp(dashboardData.generatedAt)}</small></div>
         </header>
 
         <div className="dashboard-content">
-          {view !== "contacts" && <div className="brand-switcher" aria-label="Filter dashboard by brand" role="group">
-            {(Object.keys(brandLabels) as BrandFilter[]).map((brand) => (
-              <button aria-pressed={activeBrand === brand} className={activeBrand === brand ? "active" : ""} key={brand} onClick={() => setActiveBrand(brand)} type="button">
-                {brand !== "all" ? <BrandBadge campaign={brand} /> : null}{brandLabels[brand]}
-              </button>
-            ))}
-          </div>}
+          {view !== "contacts" && view !== "linkedin" && (
+            <BrandSwitcher activeBrand={selectedBrand} brands={brands} onChange={setActiveBrand} />
+          )}
 
           {dashboardData.errorMessage ? <div className="configuration-banner" role="status"><strong>Live data unavailable</strong><span>{dashboardData.errorMessage}</span></div> : null}
 
@@ -348,6 +358,8 @@ export function OutreachDashboard({
             key={dashboardData.generatedAt}
             sequences={dashboardData.sequences}
           />}
+
+          {view === "linkedin" && <LinkedInReviewPanel error={linkedinError} items={linkedinItems} />}
 
           {view === "approvals" && <section className="panel hold-panel" id="approvals">
             <div className="panel-heading"><div><p className="section-kicker">APPROVAL MODE</p><h2>Hold queue</h2></div><span className={filteredHolds.length ? "attention-count" : ""}>{filteredHolds.length} held</span></div>

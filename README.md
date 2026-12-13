@@ -237,7 +237,65 @@ Copy `mcp/cursor-mcp.example.json` into your Cursor MCP config. Set `OUTBOX_URL`
 
 Enroll always leaves the first touch held. `outbox_review_hold` approves or skips one hold. `outbox_send_approved` processes only the already-approved queue, and only when `confirm` is `send-approved-queue`.
 
+### Reading prospect replies
+
+`outbox_read_replies` reads the active sending inboxes for one campaign (default `aesthetic`) and returns prospect replies. Optional `sequence` keeps one sequence, such as `dp4`, `dp4_b`, `clearview`, or `clearview_b`. `since_hours` defaults to 72 and cannot exceed 336. `limit` defaults to 20 and cannot exceed 50.
+
+Each row includes the mailbox that received the reply, the prospect email and name when known, the sequence, and the step last sent to that person from that mailbox before the reply. Reply text is plain text, trimmed to 8000 characters. The quoted original comes from the reply itself. `send_log` stores the step and subject, not the outbound body, so `sent_body` is null. Each mailbox contributes its newest 100 prospect replies in the window before `limit` is applied.
+
+The tool calls `GET /api/replies`. That route opens each inbox read-only and fetches with `BODY.PEEK`, so it does not mark mail read, move it, delete it, or send anything, and it does not change contact status. Stopping a contact who replied stays on the daily reply cron. A mailbox that cannot be read is listed in `errors`; the other mailboxes are still returned. Seeds, our own domains, and bounce daemons are skipped with the same check the cron uses. That check does not recognize auto-replies or out-of-office.
+
+No new environment variable and no database migration. After this is deployed, restart the process that runs `node mcp/server.mjs` so the new tool shows up. The stdio server is not a separate Vercel function; the inbox read runs on the deployed app, which already has the mailbox passwords.
+
 Run it directly with `node mcp/server.mjs`.
+
+### LinkedIn intent signals
+
+Outbox can watch buying signals, match them to an ICP, score them, and draft LinkedIn and email copy. LinkedIn messages are never sent by the app. A person copies the approved note, sends it from LinkedIn, and marks it sent. An approved email is handed to the existing enroll path with `approval_required` forced on, so the first touch stays in the hold queue.
+
+The rows live in the `li` schema:
+
+| Table | Holds |
+|-------|--------|
+| `li.icps` | One row per client. Titles, company types, geos, keywords, and optional employee and score thresholds. |
+| `li.signal_sources` | Which provider and signal kind run for that ICP, plus a JSON config. |
+| `li.signals` | Hiring, funding, job-change, and post-engagement events. |
+| `li.profile_snapshots` | Periodic profile snapshots. The first one is a baseline. A later title or company change becomes a job-change signal. |
+| `li.prospects` | A person, their ICP, score, status, and source signal. |
+| `li.messages` | Invite note, DM, or email draft, with `approved_by`, `approved_at`, and `sent_at`. |
+| `li.events` | Append-only log of reviews, handoffs, and hand-sent marks. |
+
+Seeded ICPs (edit them in Supabase; the scanner reads the rows):
+
+| Client | Who |
+|--------|-----|
+| Exec and JustCall | HR executives (CHRO, VP People, Head of HR, and the other titles on the row), largely at SaaS companies. Smaller to mid-size first. Employee min and max are empty until you set them. |
+| RunEven | Mid-market and SMB companies. Established marketing and SEO firms are a strong fit. |
+| Automate305 | Home services (roofing, HVAC, electrical, plumbing, mold restoration) in Miami and South Florida. |
+
+Providers, behind one interface: GetLeads for funding (`GET /api/v1/funding/signals`) and hiring (GetLeads MCP `search_jobs`), Apify for LinkedIn post search, reactions, comments, profile snapshots, company employees, and the curious_coder jobs actor. A missing `APIFY_TOKEN` or `GETLEADS_API_KEY` skips that provider and continues. The daily cron is `GET /api/cron/daily-linkedin` at 11:00 UTC. It does not send anything. Set `LI_SCAN_ENABLED=false` to pause it. Hard caps in `lib/li/constants.js` keep a configured `max_items` from requesting a large scrape. Company-employee lookup is the `linkedin_find_prospects` tool, not the daily cron.
+
+New environment variables (also in `.env.example`):
+
+| Variable | Required | Role |
+|----------|----------|------|
+| `APIFY_TOKEN` | For Apify sources | Apify API token. Missing: those sources skip. |
+| `GETLEADS_API_KEY` | For GetLeads sources | Already used for contact enrichment. Missing: funding and hiring skip. |
+| `LI_LLM_API_KEY` | For model drafts | OpenAI-compatible key. Missing: rubric score and a short template draft. |
+| `LI_LLM_BASE_URL` | No | Defaults to `https://api.openai.com/v1`. |
+| `LI_LLM_MODEL` | No | Defaults to `gpt-4o-mini`. |
+| `MCP_BEARER_TOKEN` | For remote MCP | Bearer token Claude sends to `/api/mcp`. Missing: the endpoint returns 401. |
+| `LI_SCAN_ENABLED` | No | `false` pauses the daily scan. |
+
+Apply `supabase/migrations/20261213_li_intent_signals.sql` in the Supabase SQL editor. Then open Project Settings, Data API, Exposed schemas, and add `li`. Keep `public`, `sep`, and `tracker` in that list. The tables are service-role only (RLS on, no anon policies).
+
+HTTP routes under `/api/li/*` use the same `x-a305-secret` header as enroll and review. The review page is `/linkedin` in the dashboard.
+
+Stdio tools, in addition to the existing `outbox_*` tools: `linkedin_signals_scan`, `linkedin_find_prospects`, `linkedin_score_icp`, `linkedin_draft_messages`, `linkedin_review_queue`, `linkedin_mark_sent`, `linkedin_set_status`, `linkedin_to_outbox`, `linkedin_daily_report`.
+
+`linkedin_mark_sent` runs only when `confirm` is `mark-linkedin-sent`. It records that a person already sent the note. `linkedin_to_outbox` runs only when `confirm` is `handoff-to-outbox`, and the enroll body always sets `approval_required` to true.
+
+Remote MCP for Claude custom connectors: `https://outbox.automate305.com/api/mcp`. It is stateless Streamable HTTP. POST a JSON-RPC body with `Authorization: Bearer <MCP_BEARER_TOKEN>`. The same URL lists both the LinkedIn tools and the existing `outbox_*` tools. A request without that bearer token is rejected. In Claude, add a custom connector, set the server URL to that address, and choose bearer authentication with `MCP_BEARER_TOKEN`. Restart a local `node mcp/server.mjs` after deploy so the stdio process loads the new tool list. The remote endpoint updates with the Vercel deploy.
 
 ## API endpoints
 
@@ -250,13 +308,20 @@ Run it directly with `node mcp/server.mjs`.
 | `/api/overview` | GET | Sequences, sender caps, pipeline counts, held rows |
 | `/api/review` | POST | Approve or skip one held enrollment |
 | `/api/readiness` | GET | Protected, no-send SMTP authentication check |
+| `/api/replies` | GET | Protected read of prospect replies. Sends nothing and changes no contact |
+| `/api/dashboard` | GET | Read-only aggregate data for the operator dashboard |
+| `/api/li/*` | GET/POST | LinkedIn scan, score, drafts, review, hand-sent mark, and Outbox handoff |
+| `/api/mcp` | POST | Remote Streamable HTTP MCP. Bearer `MCP_BEARER_TOKEN` |
+| `/api/cron/daily-linkedin` | GET | Daily signal scan. Bearer `CRON_SECRET`. Sends nothing |
 
 The handlers live under `pages/api/` so their public URLs and request/response
 contracts remain unchanged alongside the App Router dashboard.
 
-The mutation endpoints and `/api/readiness` require the `x-a305-secret` header.
-`/api/health` is unauthenticated by design and reports booleans only. Values
-copied unchanged from `.env.example` are treated as unconfigured.
+The mutation endpoints, `/api/readiness`, and `/api/dashboard` require the
+`x-a305-secret` header (`/api/dashboard` accepts `DASHBOARD_PASSWORD` if set,
+else `WEBHOOK_SECRET`). `/api/health` is unauthenticated by design and reports
+booleans only. Values copied unchanged from `.env.example` are treated as
+unconfigured.
 
 Run the readiness check only from a trusted terminal. It opens SMTP connections
 and authenticates, but it does not send email:
@@ -265,3 +330,22 @@ and authenticates, but it does not send email:
 curl https://a305-sep.vercel.app/api/readiness \
   -H "x-a305-secret: $WEBHOOK_SECRET"
 ```
+
+---
+
+## Operator dashboard
+
+`/dashboard.html` is a lightweight command center for watching the engine —
+open it in a browser and enter your dashboard key (the value of
+`DASHBOARD_PASSWORD`, or `WEBHOOK_SECRET` if that's unset).
+
+It shows, live from Supabase:
+- **KPIs** — sent today, queued today, active / replied / completed, contacts, unsubscribes, bounces
+- **Pipeline by sequence** — per-sequence funnel across both campaigns
+- **Senders & warmup** — each mailbox's `sends_today / daily_limit` with a warmup bar, grouped by campaign
+- **Today's queue** — who is scheduled to go out today
+- **Recent activity** — the latest sends and their status
+
+All Supabase access is server-side (`/api/dashboard` uses the service key); the
+browser only ever receives aggregated JSON — no secrets, no service key. The key
+you type is kept in that browser's `localStorage` only.

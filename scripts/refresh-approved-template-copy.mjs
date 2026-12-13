@@ -208,66 +208,66 @@ Who handles that decision for your team?
   hvac_a: [
     {
       step: 1,
-      subject: "the missed job",
+      subject: "catch every call",
       delayDays: 0,
       bodyText: `Hi {{first_name}},
 
 {{personalized_paragraph}}
 
-As a shop grows, missed handoffs turn interested callers into quiet leads. Calls, forms, and estimates need a clear next owner.
+After hours, unanswered calls turn into lost jobs. Most HVAC shops send callers to voicemail and hope they try again.
 
-We map the path and automate the next action with the tools {{company}} already uses.
+We built an AI receptionist that picks up every call, books the appointment, and texts the customer a confirmation.
 
-Would a 15-minute look at the workflow in {{area}} be useful?
+Would a quick demo be useful for {{company}} in {{area}}?
 
 Camilo | Automate305
 automate305.com`,
     },
     {
       step: 2,
-      subject: "the missed job",
+      subject: "catch every call",
       delayDays: 3,
       bodyText: `Hi {{first_name}},
 
 {{personalized_paragraph}}
 
-Quick follow-up. After-hours calls and open estimates often sit because nobody owns the next action.
+Quick follow-up. The AI receptionist handles calls, texts, and web chat so the office does not have to triage after hours.
 
-We map the handoff, then add a simple rule so the office does not have to chase it before the busy season.
+It checks the calendar, books the slot, and reads the details before saving. The customer confirms, not the front desk.
 
-Would a 15-minute review for {{company}} in {{area}} be useful?
+Would a 15-minute walkthrough for {{company}} be useful?
 
 Camilo | Automate305
 automate305.com`,
     },
     {
       step: 3,
-      subject: "the missed job",
+      subject: "catch every call",
       delayDays: 4,
       bodyText: `Hi {{first_name}},
 
 {{personalized_paragraph}}
 
-When the office gets busy, a new lead should not depend on a spreadsheet, voicemail, or someone remembering.
+When the phone rings at 9 PM, most shops lose that job. An AI receptionist answers, qualifies, and books the job before the caller moves on.
 
-We help HVAC teams move each inquiry to the right person and automate the next follow-up.
+It triages emergencies so the right tech gets the urgent jobs first.
 
-Would it help to see the first workflow I would review for {{company}}?
+Would it help to see how that works for a shop like {{company}}?
 
 Camilo | Automate305
 automate305.com`,
     },
     {
       step: 4,
-      subject: "the missed job",
+      subject: "catch every call",
       delayDays: 7,
       bodyText: `Hi {{first_name}},
 
 {{personalized_paragraph}}
 
-Last note. I do not know if lead response and follow-up are a priority for {{company}}.
+Last note. I do not know if missed calls are costing {{company}} jobs right now.
 
-If they are, I can point to the first workflow worth checking before another busy week adds more office work.
+If they are, the demo at desk.automate305.com shows how the AI receptionist answers, books, and confirms in under two minutes.
 
 Would a 15-minute review be useful, or should I close this out?
 
@@ -278,15 +278,15 @@ automate305.com`,
   hvac_b: [
     {
       step: 1,
-      subject: "the hidden handoff",
+      subject: "the front desk",
       delayDays: 0,
       bodyText: `Hi {{first_name}},
 
 {{personalized_paragraph}}
 
-As a shop grows, {{pain_point}} can become a leak. Calls wait, jobs get lost, and office work grows.
+As a shop grows, {{pain_point}} piles up on the front desk. Calls wait, messages sit, and the office chases follow-ups.
 
-We help HVAC teams map the handoff, find the delay, and automate the next step.
+We built an AI receptionist that handles calls, books appointments, and triages emergencies around the clock.
 
 Would a 15-minute look at the process in {{area}} be useful for {{company}}?
 
@@ -295,51 +295,51 @@ automate305.com`,
     },
     {
       step: 2,
-      subject: "the hidden handoff",
+      subject: "the front desk",
       delayDays: 3,
       bodyText: `Hi {{first_name}},
 
 {{personalized_paragraph}}
 
-Most owners do not need another app. They need the work between the apps to stop landing on the office.
+Most owners do not need another app. They need the phone to stop being a bottleneck after hours.
 
-That is where {{pain_point}} gets expensive. Someone has to remember, chase, or re-enter the same information.
+That is where {{pain_point}} gets expensive. The AI receptionist answers, books the caller, and sends the confirmation automatically.
 
-Would it help if I sent the first workflow I would review for {{company}}?
+Would it help if I showed how that works for {{company}}?
 
 Camilo | Automate305
 automate305.com`,
     },
     {
       step: 3,
-      subject: "the hidden handoff",
+      subject: "the front desk",
       delayDays: 4,
       bodyText: `Hi {{first_name}},
 
 {{personalized_paragraph}}
 
-The most costly process problem is the one nobody owns. A lead comes in, one person sees it, another follows up, and the customer waits.
+The costliest gap is the one nobody owns. A caller reaches voicemail, leaves a message, and books the next shop that picks up.
 
-We help {{company}} give that handoff a clear owner and an automatic next step.
+The AI receptionist gives every call a clear owner and an automatic next step, day or night.
 
-Would a short workflow review be useful for your team in {{area}}?
+Would a short demo be useful for your team in {{area}}?
 
 Camilo | Automate305
 automate305.com`,
     },
     {
       step: 4,
-      subject: "the hidden handoff",
+      subject: "the front desk",
       delayDays: 7,
       bodyText: `Hi {{first_name}},
 
 {{personalized_paragraph}}
 
-I will make this my last note. {{pain_point}} may already be handled well at {{company}}. If so, no need to reply.
+Last note. {{pain_point}} may already be handled well at {{company}}. If so, no need to reply.
 
-If it is manual, I can show the handoff to review before a busy week exposes it.
+If it is still manual, I can show how the AI receptionist handles calls and bookings before another busy week.
 
-Would a 15-minute session be helpful, or should I close the file?
+Would a 15-minute review be helpful, or should I close the file?
 
 Camilo | Automate305
 automate305.com`,

@@ -67,11 +67,29 @@ test("lists Outbox tools and refuses a send without the confirm phrase", async (
     "outbox_health",
     "outbox_readiness",
     "outbox_overview",
+    "outbox_read_replies",
     "outbox_enroll",
     "outbox_review_hold",
     "outbox_set_contact_status",
     "outbox_send_approved",
+    "linkedin_signals_scan",
+    "linkedin_find_prospects",
+    "linkedin_score_icp",
+    "linkedin_draft_messages",
+    "linkedin_review_queue",
+    "linkedin_mark_sent",
+    "linkedin_set_status",
+    "linkedin_to_outbox",
+    "linkedin_daily_report",
   ]);
+  const markSent = reader.messages[1].result.tools.find((tool) => tool.name === "linkedin_mark_sent");
+  assert.deepEqual(markSent.inputSchema.required, ["message_id", "confirm"]);
+  const handoff = reader.messages[1].result.tools.find((tool) => tool.name === "linkedin_to_outbox");
+  assert.deepEqual(handoff.inputSchema.required, ["prospect_id", "sequence", "confirm"]);
+  const readReplies = reader.messages[1].result.tools.find((tool) => tool.name === "outbox_read_replies");
+  assert.equal(readReplies.inputSchema.properties.since_hours.maximum, 336);
+  assert.equal(readReplies.inputSchema.properties.limit.maximum, 50);
+  assert.equal(readReplies.inputSchema.properties.include_bodies.type, "boolean");
   const sendTool = reader.messages[1].result.tools.find((tool) => tool.name === "outbox_send_approved");
   assert.equal(sendTool.inputSchema.properties.campaign.type, "string");
   assert.equal(reader.messages[2].result.isError, true);

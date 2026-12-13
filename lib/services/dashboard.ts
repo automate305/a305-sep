@@ -2,6 +2,7 @@ import "server-only";
 
 import { createClient } from "@supabase/supabase-js";
 
+import { loadNotifications } from "@/lib/services/notifications.js";
 import { isUsableEnvironmentValue } from "@/lib/services/smtp.js";
 import { activeWarmupDay, warmupProgress } from "@/lib/services/warmup";
 
@@ -119,6 +120,7 @@ export type DashboardContact = {
   lastActivity: string | null;
   lastName: string | null;
   linkedinUrl: string | null;
+  oooResumeOn: string | null;
   phone: string | null;
   personalizedParagraph: string | null;
   source: string | null;
@@ -153,7 +155,7 @@ export type DashboardSender = {
 
 export type DashboardData = {
   activities: DashboardActivity[];
-  brandMetrics: Record<"aesthetic" | "all" | "hvac", DashboardBrandMetrics>;
+  brandMetrics: Record<string, DashboardBrandMetrics>;
   configured: boolean;
   contactCount: number;
   errorMessage: string | null;
@@ -183,6 +185,45 @@ export type DashboardData = {
   sequences: DashboardSequence[];
 };
 
+export type DashboardNotification = {
+  category: "auto_reply" | "problem" | "reply" | "review";
+  contact: string | null;
+  contactEmail: string | null;
+  href: string;
+  key: string;
+  label: string;
+  mailbox: string | null;
+  occurredAt: string | null;
+  occurredAtEt: string | null;
+  read: boolean;
+  reason: string | null;
+  resumeOn: string | null;
+};
+
+export type DashboardNotifications = {
+  items: DashboardNotification[];
+  readStateAvailable: boolean;
+  unavailable: string[];
+  unread: number;
+};
+
+const emptyNotifications: DashboardNotifications = { items: [], readStateAvailable: false, unavailable: [], unread: 0 };
+
+export async function getNotificationsData(): Promise<DashboardNotifications> {
+  const supabaseUrl = process.env.SUPABASE_URL || "";
+  const supabaseServiceKey = process.env.SUPABASE_SERVICE_KEY || "";
+  if (!isUsableEnvironmentValue(supabaseUrl) || !isUsableEnvironmentValue(supabaseServiceKey)) return emptyNotifications;
+  const supabase = createClient(supabaseUrl, supabaseServiceKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  try {
+    return (await loadNotifications(supabase)) as DashboardNotifications;
+  } catch (error) {
+    console.error("Notifications load failed", error);
+    return emptyNotifications;
+  }
+}
+
 export async function getContactsData(): Promise<DashboardContact[]> {
   const supabaseUrl = process.env.SUPABASE_URL || "";
   const supabaseServiceKey = process.env.SUPABASE_SERVICE_KEY || "";
@@ -200,6 +241,20 @@ export async function getContactsData(): Promise<DashboardContact[]> {
     console.error("Contacts data load failed", error);
     return [];
   }
+  // Out-of-office pauses. Fails soft until the pause columns exist.
+  const resumeByContact = new Map<string, string>();
+  const paused = await supabase
+    .from("enrollments")
+    .select("contact_id,resume_on")
+    .eq("status", "paused")
+    .eq("pause_reason", "ooo")
+    .limit(1000);
+  if (!paused.error) {
+    for (const row of paused.data || []) {
+      const current = resumeByContact.get(row.contact_id);
+      if (row.resume_on && (!current || row.resume_on > current)) resumeByContact.set(row.contact_id, row.resume_on);
+    }
+  }
   return (data || []).map((contact) => ({
     area: contact.area || null,
     city: contact.city || null,
@@ -210,6 +265,7 @@ export async function getContactsData(): Promise<DashboardContact[]> {
     lastActivity: contact.created_at || null,
     lastName: contact.last_name || null,
     linkedinUrl: contact.linkedin_url || null,
+    oooResumeOn: resumeByContact.get(contact.id) || null,
     phone: contact.phone || null,
     personalizedParagraph: contact.personalized_paragraph || null,
     source: contact.source || null,
@@ -351,9 +407,7 @@ function createEmptyDashboardData(errorMessage: string | null): DashboardData {
   return {
     activities: [],
     brandMetrics: {
-      aesthetic: emptyBrandMetrics(),
       all: emptyBrandMetrics(),
-      hvac: emptyBrandMetrics(),
     },
     configured: false,
     contactCount: 0,
@@ -473,7 +527,10 @@ function addMetric(
   amount = 1,
 ) {
   metrics.all[key] += amount;
-  if (campaign === "aesthetic" || campaign === "hvac") metrics[campaign][key] += amount;
+  if (!campaign || campaign === "all" || campaign === "general") return;
+  const bucket = metrics[campaign] ?? emptyBrandMetrics();
+  bucket[key] += amount;
+  metrics[campaign] = bucket;
 }
 
 export async function getDashboardData(): Promise<DashboardData> {
@@ -720,9 +777,17 @@ export async function getDashboardData(): Promise<DashboardData> {
       };
     });
 
-    const brandMetrics: DashboardData["brandMetrics"] = {
-      aesthetic: emptyBrandMetrics(), all: emptyBrandMetrics(), hvac: emptyBrandMetrics(),
-    };
+    const brandMetrics: DashboardData["brandMetrics"] = { all: emptyBrandMetrics() };
+    for (const sender of senders) {
+      if (sender.campaign && sender.campaign !== "general") {
+        brandMetrics[sender.campaign] ??= emptyBrandMetrics();
+      }
+    }
+    for (const sequence of sequences) {
+      if (sequence.campaign && sequence.campaign !== "general") {
+        brandMetrics[sequence.campaign] ??= emptyBrandMetrics();
+      }
+    }
     for (const row of pipeline) {
       addMetric(brandMetrics, row.campaign, "active", row.active);
       addMetric(brandMetrics, row.campaign, "bounced", row.bounced);

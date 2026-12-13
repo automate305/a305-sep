@@ -11,12 +11,13 @@ import {
   setDashboardSession,
 } from "@/lib/services/dashboard-auth";
 import {
-  getSmtpPasswordEnvironmentVariable,
   getSmtpTransportSettings,
   getSmtpVerificationError,
   isUsableEnvironmentValue,
+  resolveSmtpPassword,
   verifySmtpSender,
 } from "@/lib/services/smtp.js";
+import { isOperatingSender, isParkedWithoutCredential } from "@/lib/services/readiness-report.js";
 import { parseContactCsv } from "@/lib/utils/contact-import.js";
 import {
   blankFill,
@@ -24,6 +25,7 @@ import {
   fieldsFromEnrichment,
   getleadsConfigured,
 } from "@/lib/services/getleads.js";
+import { loadNotifications, markNotificationsRead } from "@/lib/services/notifications.js";
 import { loadSuppressionRows, suppressionBlocks } from "@/lib/services/send-block.js";
 import {
   SUPPRESSION_SOURCES,
@@ -92,7 +94,7 @@ export type SmtpReadinessResult = {
     email: string;
     error: string | null;
     provider: string;
-    status: "ready" | "unavailable";
+    status: "needs credentials" | "ready" | "unavailable";
   }>;
 };
 export type { WarmupResult };
@@ -129,6 +131,22 @@ export async function unlockDashboard(
   redirect("/");
 }
 
+export type NotificationReadResult = { message: string; ok: boolean };
+
+// Marks bell items read. "all" marks every item the bell currently lists.
+export async function markNotificationsReadAction(keys: string[] | "all"): Promise<NotificationReadResult> {
+  if (!(await hasDashboardAccess())) return { message: "Dashboard session expired. Unlock it again.", ok: false };
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) return { message: "Supabase is not configured.", ok: false };
+  const targetKeys = keys === "all"
+    ? (await loadNotifications(supabase)).items.map((item: { key: string }) => item.key)
+    : keys;
+  const result = await markNotificationsRead(supabase, targetKeys);
+  if (!result.ok) return { message: "Read state could not be saved. Apply the notifications migration.", ok: false };
+  revalidatePath("/", "layout");
+  return { message: `${result.marked} marked read.`, ok: true };
+}
+
 export async function lockDashboard(): Promise<void> {
   await clearDashboardSession();
   redirect("/");
@@ -141,19 +159,19 @@ export async function runSmtpReadinessCheck(): Promise<SmtpReadinessResult> {
   const supabase = getSupabaseAdminClient();
   if (!supabase) return { message: "Supabase is not configured.", ready: false, senders: [] };
 
-  const { data: activeSenders, error } = await supabase
+  const { data: senderRows, error } = await supabase
     .from("senders")
     .select("email,name,campaign,host,port,daily_limit,sends_today,warmed,active")
-    .eq("active", true)
-    .gt("daily_limit", 0)
     .order("campaign")
     .order("email");
   if (error) return { message: "Unable to load active mailboxes.", ready: false, senders: [] };
 
-  const senders = await Promise.all((activeSenders || []).map(async (sender) => {
-    const passwordName = getSmtpPasswordEnvironmentVariable(sender.email);
+  const operatingSenders = (senderRows || []).filter((sender) => isOperatingSender(sender));
+  const parkedSenders = (senderRows || []).filter((sender) => isParkedWithoutCredential(sender));
+  const checked = await Promise.all(operatingSenders.map(async (sender) => {
+    const { password, variable: passwordName } = resolveSmtpPassword(sender.email);
     const provider = getSmtpTransportSettings(sender).provider;
-    if (!isUsableEnvironmentValue(process.env[passwordName])) {
+    if (!isUsableEnvironmentValue(password)) {
       return { email: sender.email, error: `Missing ${passwordName}`, provider, status: "unavailable" as const };
     }
     try {
@@ -163,11 +181,17 @@ export async function runSmtpReadinessCheck(): Promise<SmtpReadinessResult> {
       return { email: sender.email, error: getSmtpVerificationError(verificationError).message, provider, status: "unavailable" as const };
     }
   }));
-  const ready = senders.length > 0 && senders.every((sender) => sender.status === "ready");
+  const needsCredentials = parkedSenders.map((sender) => ({
+    email: sender.email,
+    error: "needs credentials",
+    provider: getSmtpTransportSettings(sender).provider,
+    status: "needs credentials" as const,
+  }));
+  const ready = checked.length > 0 && checked.every((sender) => sender.status === "ready");
   return {
     message: ready ? "SMTP authenticated. No email was sent." : "SMTP is not ready. No email was sent.",
     ready,
-    senders,
+    senders: [...checked, ...needsCredentials],
   };
 }
 

@@ -152,6 +152,69 @@ test("sending connections wait longer than the login check", () => {
   }
 });
 
+// ── Azure ACS ───────────────────────────────────────────────────────────────
+const azureEnvironment = {
+  AZURE_ACS_RESOURCE: "a305comms",
+  AZURE_ACS_APP_ID: "11111111-2222-3333-4444-555555555555",
+  AZURE_ACS_TENANT_ID: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+  AZURE_ACS_CLIENT_SECRET: "entra-client-secret-value",
+};
+
+test("routes Azure ACS subdomains through smtp.azurecomm.net with STARTTLS", () => {
+  const settings = getSmtpTransportSettings({ ...baseSender, email: "camilo@mail.automate305.com" });
+  assert.deepEqual(settings, {
+    host: "smtp.azurecomm.net",
+    port: 587,
+    provider: "azure-acs",
+    secure: false,
+    requireTLS: true,
+  });
+
+  const adp = getSmtpTransportSettings({ ...baseSender, email: "matt@mail.aestheticdevicepro.com" });
+  assert.equal(adp.host, "smtp.azurecomm.net");
+  assert.equal(adp.requireTLS, true);
+  assert.equal(adp.secure, false);
+});
+
+test("Azure ACS senders resolve the shared Entra credential", () => {
+  const resolved = resolveSmtpPassword("camilo@mail.automate305.com", azureEnvironment);
+  assert.equal(resolved.user, "a305comms.11111111-2222-3333-4444-555555555555.aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+  assert.equal(resolved.password, azureEnvironment.AZURE_ACS_CLIENT_SECRET);
+  assert.equal(resolved.variable, "AZURE_ACS_CLIENT_SECRET");
+});
+
+test("Azure ACS credential is undefined when any component is missing", () => {
+  const incomplete = { ...azureEnvironment };
+  delete incomplete.AZURE_ACS_TENANT_ID;
+  const resolved = resolveSmtpPassword("camilo@mail.automate305.com", incomplete);
+  assert.equal(resolved.password, undefined);
+  assert.equal(resolved.variable, "AZURE_ACS_CLIENT_SECRET");
+});
+
+test("Azure ACS transporter uses requireTLS and the constructed username", () => {
+  const sender = { ...baseSender, email: "camilo@mail.automate305.com" };
+  const transporter = createSmtpTransporter(sender, azureEnvironment);
+  try {
+    assert.equal(transporter.options.host, "smtp.azurecomm.net");
+    assert.equal(transporter.options.port, 587);
+    assert.equal(transporter.options.secure, false);
+    assert.equal(transporter.options.requireTLS, true);
+    assert.equal(transporter.options.auth.user, "a305comms.11111111-2222-3333-4444-555555555555.aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+  } finally {
+    transporter.close();
+  }
+});
+
+test("root-domain senders are unaffected by Azure ACS config", () => {
+  const resolved = resolveSmtpPassword("cam@automate305.com", { ...aliasEnvironment, ...azureEnvironment });
+  assert.equal(resolved.user, "cam@automate305.com");
+  assert.equal(resolved.variable, "SMTP_PASS_CAM");
+
+  const settings = getSmtpTransportSettings(baseSender);
+  assert.equal(settings.host, "smtp.gmail.com");
+  assert.equal(settings.requireTLS, undefined);
+});
+
 test("the login check keeps its short timeout", async () => {
   const source = await readFile(new URL("../lib/services/smtp.js", import.meta.url), "utf8");
   const verify = source.slice(source.indexOf("export async function verifySmtpSender"));

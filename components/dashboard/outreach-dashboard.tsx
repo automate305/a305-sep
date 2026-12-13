@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 
 import { approveHeldFirstTouches, lockDashboard, reviewHeldMessage, runDomainAuthenticationCheck, runSmtpReadinessCheck, runWarmup, startGoogleWarmup, startWarmup, type DomainAuthenticationResult, type DomainCheckEntry, type SmtpReadinessResult, type WarmupResult } from "@/app/actions";
 import { BrandSwitcher } from "@/components/dashboard/brand-switcher";
+import { LinkedInReviewPanel, type LinkedInQueueItem } from "@/components/dashboard/linkedin-review-panel";
 import { ContactEnrollmentPanel } from "@/components/dashboard/contact-enrollment-panel";
 import { ContactsPagePanel } from "@/components/dashboard/contacts-page-panel";
 import { NotificationBell } from "@/components/dashboard/notification-bell";
@@ -19,7 +20,7 @@ import type {
   DashboardSender,
 } from "@/lib/services/dashboard";
 
-export type DashboardView = "activity" | "approvals" | "contacts" | "infrastructure" | "overview" | "pipeline" | "sent" | "sequences";
+export type DashboardView = "activity" | "approvals" | "contacts" | "infrastructure" | "linkedin" | "overview" | "pipeline" | "sent" | "sequences";
 
 type IconName = "activity" | "arrow" | "check" | "clock" | "edit" | "inbox" | "mail" | "pipeline" | "shield" | "users";
 
@@ -149,12 +150,16 @@ export function OutreachDashboard({
   contacts,
   dashboardData,
   dashboardDate,
+  linkedinError = null,
+  linkedinItems = [],
   notifications,
   view,
 }: {
   contacts: DashboardContact[];
   dashboardData: DashboardData;
   dashboardDate: string;
+  linkedinError?: string | null;
+  linkedinItems?: LinkedInQueueItem[];
   notifications: DashboardNotifications;
   view: DashboardView;
 }) {
@@ -299,6 +304,7 @@ export function OutreachDashboard({
           <Link className={view === "pipeline" ? "active" : ""} href="/pipeline"><Icon name="pipeline" />Pipeline</Link>
           <Link className={view === "sequences" ? "active" : ""} href="/sequences"><Icon name="edit" />Sequences</Link>
           <Link className={view === "approvals" ? "active" : ""} href="/approvals"><Icon name="shield" />Approvals<span>{selectedMetrics.held}</span></Link>
+          <Link className={view === "linkedin" ? "active" : ""} href="/linkedin"><Icon name="users" />LinkedIn</Link>
           <Link className={view === "sent" ? "active" : ""} href="/sent"><Icon name="check" />Sent</Link>
           <Link className={view === "infrastructure" ? "active" : ""} href="/infrastructure"><Icon name="inbox" />Infrastructure</Link>
           <Link className={view === "activity" ? "active" : ""} href="/activity"><Icon name="mail" />Activity</Link>
@@ -322,7 +328,7 @@ export function OutreachDashboard({
         </header>
 
         <div className="dashboard-content">
-          {view !== "contacts" && (
+          {view !== "contacts" && view !== "linkedin" && (
             <BrandSwitcher activeBrand={selectedBrand} brands={brands} onChange={setActiveBrand} />
           )}
 
@@ -352,6 +358,8 @@ export function OutreachDashboard({
             key={dashboardData.generatedAt}
             sequences={dashboardData.sequences}
           />}
+
+          {view === "linkedin" && <LinkedInReviewPanel error={linkedinError} items={linkedinItems} />}
 
           {view === "approvals" && <section className="panel hold-panel" id="approvals">
             <div className="panel-heading"><div><p className="section-kicker">APPROVAL MODE</p><h2>Hold queue</h2></div><span className={filteredHolds.length ? "attention-count" : ""}>{filteredHolds.length} held</span></div>

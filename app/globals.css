@@ -334,3 +334,19 @@ table { font-size: 13px; }th { font-size: 10px; }
 .bell-tone.review { background: rgba(155,92,246,.16); color: #cda8fa; }
 .bell-tone.problem { background: rgba(255,126,112,.12); color: #ff7e70; }
 .ooo-paused { display: block; margin-top: 4px; color: #f4bd5f; font-size: 11px; }
+
+.li-note, .li-empty { margin: 0; padding: 14px 20px; color: #958d9e; font-size: 12px; line-height: 1.5; }
+.li-filter { display: grid; gap: 6px; margin: 0 20px 8px; color: #817688; font-size: 10px; font-weight: 800; letter-spacing: .7px; text-transform: uppercase; }
+.li-filter select { min-height: 34px; border: 1px solid var(--line); border-radius: 8px; background: #0c0a10; color: #ddd5e3; padding: 6px 10px; }
+.li-list { display: grid; gap: 12px; padding: 8px 16px 18px; }
+.li-card { border: 1px solid var(--line); border-radius: 12px; background: rgba(255,255,255,.025); padding: 14px; display: grid; gap: 10px; }
+.li-card header { display: flex; justify-content: space-between; gap: 12px; }
+.li-card header strong { display: block; font-size: 14px; }
+.li-card header span, .li-reason, .li-subject { color: #958d9e; font-size: 12px; }
+.li-message { display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.06); }
+.li-message-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
+.li-message label, .li-handoff label { display: grid; gap: 6px; color: #817688; font-size: 10px; font-weight: 800; letter-spacing: .7px; text-transform: uppercase; }
+.li-message textarea, .li-handoff input { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 10px; background: #0c0a10; color: #ddd5e3; font-size: 13px; line-height: 1.5; }
+.li-handoff { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.li-handoff button, .li-message-head + .hold-actions a, .li-message .hold-actions a { min-height: 32px; padding: 7px 11px; border: 1px solid var(--line); border-radius: 7px; color: #d4b6fa; font-size: 11px; text-decoration: none; }
+.li-message .hold-actions { flex-wrap: wrap; }

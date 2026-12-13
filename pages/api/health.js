@@ -28,12 +28,19 @@ export default function handler(req, res) {
   }
 
   const ready = Object.values(env).every(Boolean)
+  const linkedin = {
+    apify: present('APIFY_TOKEN'),
+    getleads: present('GETLEADS_API_KEY'),
+    llm: present('LI_LLM_API_KEY'),
+    mcp: present('MCP_BEARER_TOKEN')
+  }
 
   res.status(200).json({
     status:  'ok',
     service: 'a305-sep',
     time:    new Date().toISOString(),
     ready,
-    env
+    env,
+    linkedin
   })
 }

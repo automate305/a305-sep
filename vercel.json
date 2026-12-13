@@ -19,6 +19,10 @@
     {
       "path": "/api/cron/daily-warmup",
       "schedule": "0 13 * * *"
+    },
+    {
+      "path": "/api/cron/daily-linkedin",
+      "schedule": "0 11 * * *"
     }
   ]
 }

@@ -162,21 +162,32 @@ test("email handoff forces Outbox approval and does nothing without the confirm 
   assert.equal(refused.status, 400);
   assert.equal(calls, 0);
 
-  const handed = await linkedInToOutbox({
-    confirm: HANDOFF_CONFIRM,
-    env: { WEBHOOK_SECRET: "secret", WEBHOOK_URL: "https://example.test" },
-    fetchImpl: async (url, options) => {
-      calls += 1;
-      const body = JSON.parse(options.body);
-      assert.equal(url, "https://example.test/api/enroll");
-      assert.equal(body.approval_required, true);
-      assert.equal(options.headers["x-a305-secret"], "secret");
-      return { ok: true, status: 200, text: async () => "{\"ok\":true}" };
-    },
-    prospect_id: PROSPECT_ID,
-    sequence: "hvac_a",
-    store,
-  });
+  const previousUrl = process.env.WEBHOOK_URL;
+  const previousSecret = process.env.WEBHOOK_SECRET;
+  process.env.WEBHOOK_URL = "https://example.test";
+  process.env.WEBHOOK_SECRET = "secret";
+  let handed;
+  try {
+    handed = await linkedInToOutbox({
+      confirm: HANDOFF_CONFIRM,
+      fetchImpl: async (url, options) => {
+        calls += 1;
+        const body = JSON.parse(options.body);
+        assert.equal(url, "https://example.test/api/enroll");
+        assert.equal(body.approval_required, true);
+        assert.equal(options.headers["x-a305-secret"], "secret");
+        return { ok: true, status: 200, text: async () => "{\"ok\":true}" };
+      },
+      prospect_id: PROSPECT_ID,
+      sequence: "hvac_a",
+      store,
+    });
+  } finally {
+    if (previousUrl === undefined) delete process.env.WEBHOOK_URL;
+    else process.env.WEBHOOK_URL = previousUrl;
+    if (previousSecret === undefined) delete process.env.WEBHOOK_SECRET;
+    else process.env.WEBHOOK_SECRET = previousSecret;
+  }
   assert.equal(handed.status, 200);
   assert.equal(handed.body.approval_required, true);
   assert.equal(store.state.prospects[0].status, "handed_off");
@@ -227,13 +238,24 @@ test("a scan with missing keys records a skip and does not draft or send", async
     icps: [{ ...EXEC, active: true, client_slug: "exec_justcall", id: ICP_ID, name: "Exec and JustCall", priority: 1 }],
     sources: [{ config: {}, enabled: true, icp_id: ICP_ID, id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", kind: "post_engagement", provider: "apify" }],
   });
+  const previousToken = process.env.APIFY_TOKEN;
+  const previousScan = process.env.LI_SCAN_ENABLED;
+  delete process.env.APIFY_TOKEN;
+  process.env.LI_SCAN_ENABLED = "true";
   let calls = 0;
-  const outcome = await linkedInScan({
-    complete: null,
-    env: { APIFY_TOKEN: "", LI_SCAN_ENABLED: "true" },
-    fetchImpl: async () => { calls += 1; throw new Error("called"); },
-    store,
-  });
+  let outcome;
+  try {
+    outcome = await linkedInScan({
+      complete: null,
+      fetchImpl: async () => { calls += 1; throw new Error("called"); },
+      store,
+    });
+  } finally {
+    if (previousToken === undefined) delete process.env.APIFY_TOKEN;
+    else process.env.APIFY_TOKEN = previousToken;
+    if (previousScan === undefined) delete process.env.LI_SCAN_ENABLED;
+    else process.env.LI_SCAN_ENABLED = previousScan;
+  }
   assert.equal(outcome.status, 200);
   assert.equal(calls, 0);
   assert.equal(outcome.body.sources[0].skipped, true);

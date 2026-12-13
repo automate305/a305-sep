@@ -216,7 +216,7 @@ Who handles that decision for your team?
 
 After hours, unanswered calls turn into lost jobs. Most HVAC shops send callers to voicemail and hope they try again.
 
-We built an AI receptionist that picks up every call, books the appointment, and texts the customer a confirmation.
+We built an AI receptionist that picks up every call, books from your open times, and reads the details back first.
 
 Would a quick demo be useful for {{company}} in {{area}}?
 
@@ -231,7 +231,7 @@ automate305.com`,
 
 {{personalized_paragraph}}
 
-Quick follow-up. The AI receptionist handles calls, texts, and web chat so the office does not have to triage after hours.
+Quick follow-up. The AI receptionist answers every call around the clock, so the office does not start the morning with voicemails.
 
 It checks the calendar, books the slot, and reads the details before saving. The customer confirms, not the front desk.
 
@@ -248,9 +248,9 @@ automate305.com`,
 
 {{personalized_paragraph}}
 
-When the phone rings at 9 PM, most shops lose that job. An AI receptionist answers, qualifies, and books the job before the caller moves on.
+When the phone rings at 9 PM, most shops lose that job. An AI receptionist answers, takes their details, and books the job before the caller moves on.
 
-It triages emergencies so the right tech gets the urgent jobs first.
+It books only after the caller confirms the details.
 
 Would it help to see how that works for a shop like {{company}}?
 
@@ -267,7 +267,7 @@ automate305.com`,
 
 Last note. I do not know if missed calls are costing {{company}} jobs right now.
 
-If they are, the demo at desk.automate305.com shows how the AI receptionist answers, books, and confirms in under two minutes.
+If they are, the demo at desk.automate305.com shows how the AI receptionist answers a live call and books the job.
 
 Would a 15-minute review be useful, or should I close this out?
 
@@ -284,9 +284,9 @@ automate305.com`,
 
 {{personalized_paragraph}}
 
-As a shop grows, {{pain_point}} piles up on the front desk. Calls wait, messages sit, and the office chases follow-ups.
+As a shop grows, {{pain_point}} piles up on the front desk. Calls wait and the office chases follow-ups.
 
-We built an AI receptionist that handles calls, books appointments, and triages emergencies around the clock.
+We built an AI receptionist that answers calls and books from your open times, day or night.
 
 Would a 15-minute look at the process in {{area}} be useful for {{company}}?
 
@@ -303,7 +303,7 @@ automate305.com`,
 
 Most owners do not need another app. They need the phone to stop being a bottleneck after hours.
 
-That is where {{pain_point}} gets expensive. The AI receptionist answers, books the caller, and sends the confirmation automatically.
+That is where {{pain_point}} gets expensive. The AI receptionist answers, books the caller, and saves it only after they say yes.
 
 Would it help if I showed how that works for {{company}}?
 

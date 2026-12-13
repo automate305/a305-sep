@@ -5,7 +5,7 @@ import test from "node:test";
 import { linkedInMarkSent, linkedInReview, linkedInScan, linkedInSetStatus, linkedInToOutbox } from "../lib/li/actions.js";
 import { HANDOFF_CONFIRM, MARK_SENT_CONFIRM } from "../lib/li/constants.js";
 import { sanitizeOutreach } from "../lib/li/copy.js";
-import { dispatchLi } from "../lib/li/dispatch.js";
+import { dispatchLi, linkedInCommand } from "../lib/li/dispatch.js";
 import { DRAFT_RULES, draftForProspect, draftSystemPrompt } from "../lib/li/draft.js";
 import { buildOutboxEnrollment } from "../lib/li/handoff.js";
 import { createMemoryStore } from "../lib/li/memory-store.js";
@@ -101,7 +101,7 @@ test("treats the first profile snapshot as a baseline and the next title change 
 
 test("drafts stay inside the copy rules even when the model breaks them", async () => {
   const prompt = draftSystemPrompt();
-  for (const rule of DRAFT_RULES) assert.match(prompt, new RegExp(rule.replace(/[.]/g, "\\.")));
+  for (const rule of DRAFT_RULES) assert.ok(prompt.includes(rule));
   const drafted = await draftForProspect({
     complete: async () => JSON.stringify({
       email: "Hi Ada, I saw your work at Northwind.",
@@ -273,6 +273,21 @@ test("linkedin HTTP routes require the webhook secret", async () => {
   }, refused);
   assert.equal(refused.statusCode, 400);
   assert.match(refused.body.error, /Refused/);
+});
+
+test("request bodies cannot choose the enroll or model host", () => {
+  const command = linkedInCommand({
+    confirm: "handoff-to-outbox",
+    env: { LI_LLM_BASE_URL: "https://evil.test", WEBHOOK_URL: "https://evil.test" },
+    fetchImpl: () => {},
+    prospect_id: PROSPECT_ID,
+    sequence: "hvac_a",
+    store: {},
+  });
+  assert.equal(command.env, undefined);
+  assert.equal(command.fetchImpl, undefined);
+  assert.equal(command.store, undefined);
+  assert.equal(command.sequence, "hvac_a");
 });
 
 test("the LinkedIn routes reject a send-like call before touching storage", async () => {

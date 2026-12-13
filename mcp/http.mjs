@@ -7,9 +7,13 @@ import { TOOLS, callTool, outbox } from './tools.mjs'
 const SUPPORTED = new Set(['2024-11-05', '2025-03-26', '2025-06-18'])
 
 function bearer(req) {
-  const header = req.headers?.authorization || req.headers?.Authorization || ''
-  const match = String(header).match(/^Bearer\s+(.+)$/i)
-  return match ? match[1].trim() : ''
+  const header = String(req.headers?.authorization || req.headers?.Authorization || '')
+  if (header.length > 4096) return ''
+  const space = header.indexOf(' ')
+  if (space <= 0 || header.slice(0, space).toLowerCase() !== 'bearer') return ''
+  const token = header.slice(space + 1).trim()
+  if (!token || token.includes(' ')) return ''
+  return token
 }
 
 function tokenMatches(provided, expected) {

@@ -18,10 +18,10 @@ import { threadHeaders } from '../../lib/services/send-thread.js'
 import { createSenderGate, senderPoolAtCapacity } from '../../lib/services/sender-gate.js'
 import { createSmtpTransporter } from '../../lib/services/smtp.js'
 import { buildEmailFooter } from '../../lib/services/email-footer.js'
+import { buildListUnsubscribeHeaders, resolveUnsubscribeOrigin } from '../../lib/services/list-unsubscribe.js'
 import { blockingSuppression, loadSuppressionRows } from '../../lib/services/send-block.js'
 import { isPermanentRecipientFailure } from '../../lib/services/smtp-failure.js'
 import { stopContactForBounce } from '../../lib/services/stop-contact.js'
-import { buildUnsubscribeUrl, getUnsubscribeSigningKey } from '../../lib/services/suppression.js'
 import { selectInChunks } from '../../lib/utils/supabase-in.js'
 import { createRunLimitBook } from '../../lib/services/send-windows.js'
 
@@ -232,19 +232,14 @@ export default async function handler(req, res) {
   // each mailbox is verified over SMTP at most once.
   const gate = createSenderGate()
 
-  // Where the unsubscribe link points. PUBLIC_BASE_URL wins; otherwise the
-  // request's own origin, so a preview deployment links to itself rather than
-  // to production. Without a signing key no one-click link can be minted and
-  // the mail falls back to the reply-to instruction.
-  const forwardedHost = req.headers['x-forwarded-host'] || req.headers.host
-  const forwardedProtocol = req.headers['x-forwarded-proto'] || 'https'
-  const unsubscribeOrigin = getUnsubscribeSigningKey()
-    ? (process.env.PUBLIC_BASE_URL ||
-       (forwardedHost ? `${forwardedProtocol}://${forwardedHost}` : null))
-    : null
+  // https one-click origin. PUBLIC_BASE_URL, then the same public origins the
+  // cron trusts. The request host is ignored so a caller cannot point the
+  // header at another site. Without a signing key or an https origin the
+  // message still carries the mailto List-Unsubscribe header.
+  const unsubscribeOrigin = resolveUnsubscribeOrigin()
 
   if (!unsubscribeOrigin) {
-    console.warn('No one-click unsubscribe link: set UNSUBSCRIBE_SECRET and PUBLIC_BASE_URL')
+    console.warn('No one-click unsubscribe link: set PUBLIC_BASE_URL or OUTBOX_PUBLIC_URL to an https origin. Signing uses UNSUBSCRIBE_SECRET, or a key derived from WEBHOOK_SECRET.')
   }
 
   try {
@@ -414,29 +409,18 @@ export default async function handler(req, res) {
           continue
         }
 
-        // Replies route to the sender's configured inbox (aliases → main box)
+        // Replies, including a mailto unsubscribe, route to the sender's
+        // configured inbox (aliases → main box). That is the mailbox IMAP reads.
         const replyTo = sender.reply_to || sender.email
-        const unsubMailto = `mailto:${replyTo}?subject=unsubscribe`
 
-        // RFC 8058 one-click needs an https URI in List-Unsubscribe. Declaring
-        // List-Unsubscribe-Post against a mailto alone is invalid, and Gmail
-        // shows no native unsubscribe control for it — which is what the old
-        // header did. The https link is offered first, mailto as the fallback.
-        const unsubUrl = unsubscribeOrigin
-          ? buildUnsubscribeUrl(item.email, unsubscribeOrigin)
-          : null
-        const listUnsubscribeHeaders = unsubUrl
-          ? {
-              'List-Unsubscribe': `<${unsubUrl}>, <${unsubMailto}>`,
-              'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click'
-            }
-          : { 'List-Unsubscribe': `<${unsubMailto}>` }
-
-        // Visible footer is reply-only opt-out text. The https unsubscribe
-        // URL stays in List-Unsubscribe headers, never in the body. Campaign
-        // mail is text-only: no html part, so a client cannot render a link
-        // that is not in the plain text.
-        const footer = buildEmailFooter()
+        // Headers are attached on every sequence send. The visible footer is
+        // a separate switch and defaults off; it never carries the https URL.
+        const listUnsubscribeHeaders = buildListUnsubscribeHeaders({
+          email: item.email,
+          mailtoAddress: replyTo,
+          origin: unsubscribeOrigin
+        })
+        const footer = buildEmailFooter({ campaign: item.campaign })
 
         // Route Automate305 through Google Workspace and Aesthetic through Hostinger.
         const transporter = createSmtpTransporter(sender)

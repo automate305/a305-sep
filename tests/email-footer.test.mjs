@@ -2,25 +2,44 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { EMAIL_FOOTER_TEXT, buildEmailFooter } from "../lib/services/email-footer.js";
+import { EMAIL_FOOTER_TEXT, buildEmailFooter, emailFooterEnabled } from "../lib/services/email-footer.js";
 
 const LINK = "https://outbox.automate305.com/api/unsubscribe?token=abc";
 const FOOTER = `\n\n---\n${EMAIL_FOOTER_TEXT}`;
+const ON = { EMAIL_FOOTER_ENABLED: "true" };
 
 function hasVisibleLink(text) {
   return /https?:\/\//i.test(text) || /<a\s/i.test(text);
 }
 
-test("the footer is the reply-unsubscribe line only", () => {
-  assert.equal(EMAIL_FOOTER_TEXT, 'Not interested? Just reply "unsubscribe" and I\'ll take you off the list.');
-  assert.equal(buildEmailFooter(), FOOTER);
-  // Leftover arguments from the old link-and-address API must not come back.
-  assert.equal(buildEmailFooter({ campaign: "hvac", unsubscribeUrl: LINK }), FOOTER);
-  assert.equal(buildEmailFooter({ campaign: "unknown", unsubscribeUrl: LINK }), FOOTER);
-  assert.equal(buildEmailFooter({ campaign: undefined, unsubscribeUrl: null }), FOOTER);
+test("the visible footer is off by default, including aesthetic", () => {
+  assert.equal(emailFooterEnabled("aesthetic", {}), false);
+  assert.equal(emailFooterEnabled("hvac", {}), false);
+  assert.equal(emailFooterEnabled("fusionauth", {}), false);
+  assert.equal(buildEmailFooter({ environment: {} }), "");
+  assert.equal(buildEmailFooter({ campaign: "aesthetic", environment: {} }), "");
+  assert.equal(buildEmailFooter({ campaign: "hvac", environment: {}, unsubscribeUrl: LINK }), "");
+  assert.equal(buildEmailFooter({ campaign: "unknown", unsubscribeUrl: LINK, environment: {} }), "");
 });
 
-test("generated email bodies have no URL, HTML link, or postal address line", () => {
+test("a global off switch beats an allow-list, and a global on shows the reply line", () => {
+  assert.equal(emailFooterEnabled("hvac", { EMAIL_FOOTER_CAMPAIGNS: "hvac", EMAIL_FOOTER_ENABLED: "false" }), false);
+  assert.equal(emailFooterEnabled("aesthetic", { EMAIL_FOOTER_CAMPAIGNS: "aesthetic", EMAIL_FOOTER_ENABLED: "off" }), false);
+  assert.equal(buildEmailFooter({ campaign: "aesthetic", environment: ON }), FOOTER);
+  assert.equal(buildEmailFooter({ campaign: "hvac", environment: ON, unsubscribeUrl: LINK }), FOOTER);
+});
+
+test("the allow-list turns the reply line on for named campaigns only", () => {
+  const environment = { EMAIL_FOOTER_CAMPAIGNS: "hvac, fusionauth" };
+
+  assert.equal(emailFooterEnabled("hvac", environment), true);
+  assert.equal(emailFooterEnabled("fusionauth", environment), true);
+  assert.equal(emailFooterEnabled("aesthetic", environment), false);
+  assert.equal(buildEmailFooter({ campaign: "HVAC", environment }), FOOTER);
+  assert.equal(buildEmailFooter({ campaign: "aesthetic", environment }), "");
+});
+
+test("an enabled footer is reply text only: no URL, HTML link, or postal address", () => {
   const body = [
     "Hey Pat,",
     "",
@@ -29,7 +48,7 @@ test("generated email bodies have no URL, HTML link, or postal address line", ()
     "Camilo | Automate305",
     "automate305.com",
   ].join("\n");
-  const text = body + buildEmailFooter();
+  const text = body + buildEmailFooter({ campaign: "hvac", environment: ON, unsubscribeUrl: LINK });
 
   assert.equal(hasVisibleLink(text), false);
   assert.doesNotMatch(text, /https?:\/\//i);
@@ -38,25 +57,34 @@ test("generated email bodies have no URL, HTML link, or postal address line", ()
   assert.doesNotMatch(text, /12864 Biscayne/);
   assert.doesNotMatch(text, /PMB #2203/);
   assert.doesNotMatch(text, /[—–]/);
-  // A bare domain in the signature is allowed. A scheme or anchor tag is not.
   assert.match(text, /automate305\.com/);
   assert.ok(text.endsWith(EMAIL_FOOTER_TEXT));
-  assert.match(text, /\n---\nNot interested\? Just reply "unsubscribe"/);
+  assert.equal(EMAIL_FOOTER_TEXT, 'Not interested? Just reply "unsubscribe" and I\'ll take you off the list.');
 });
 
-test("the send handler appends the footer and sends a text-only body", async () => {
+test("a default send body has no footer line", () => {
+  const body = "Hey Pat,\n\nWould a short look be useful?\n\nCamilo | Automate305";
+  const text = body + buildEmailFooter({ campaign: "aesthetic", environment: {} });
+
+  assert.equal(text, body);
+  assert.doesNotMatch(text, /unsubscribe/i);
+  assert.doesNotMatch(text, /12864 Biscayne/);
+});
+
+test("the send handler appends the footer result and always sets list-unsubscribe headers", async () => {
   const source = await readFile(new URL("../pages/api/send.js", import.meta.url), "utf8");
-  const footerAt = source.indexOf("buildEmailFooter(");
+  const footerAt = source.indexOf("buildEmailFooter({ campaign: item.campaign })");
+  const headersAt = source.indexOf("buildListUnsubscribeHeaders(");
   const sendAt = source.indexOf("transporter.sendMail");
   const textAt = source.indexOf("text:    body + footer");
   const htmlAt = source.search(/^\s*html\s*:/m);
 
-  assert.ok(footerAt !== -1, "the send path must build the footer");
+  assert.ok(headersAt !== -1 && headersAt < sendAt, "headers are built before send");
+  assert.ok(footerAt !== -1 && footerAt < sendAt, "the footer is applied per campaign");
   assert.ok(sendAt !== -1 && textAt !== -1 && textAt > sendAt, "sendMail must set text: body + footer");
+  assert.match(source, /headers: \{ \.\.\.listUnsubscribeHeaders, \.\.\.replyHeaders \}/);
   assert.equal(htmlAt, -1, "sendMail must not set an html part");
   assert.doesNotMatch(source, /body_html/);
+  assert.doesNotMatch(source, /12864 Biscayne/);
   assert.doesNotMatch(source, /No sender postal address configured for this brand/);
-  assert.match(source, /'List-Unsubscribe'/);
-  assert.match(source, /'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click'/);
-  assert.match(source, /buildUnsubscribeUrl\(item\.email, unsubscribeOrigin\)/);
 });

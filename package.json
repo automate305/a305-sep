@@ -10,6 +10,7 @@
     "build": "next build --webpack",
     "dev": "next dev",
     "enroll": "node scripts/enroll-contacts.js",
+    "headers": "node scripts/render-list-unsubscribe.mjs",
     "lint": "eslint .",
     "mcp": "node mcp/server.mjs",
     "start": "next start",

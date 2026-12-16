@@ -239,20 +239,17 @@ test("GET never opts anyone out; only POST suppresses", async () => {
   assert.match(route, /confirmPage\(token\)/);
 });
 
-test("one-click declares an https link, which is what Gmail requires", async () => {
+test("the send route asks for list-unsubscribe headers on every message", async () => {
   const sendRoute = await readFile(new URL("../pages/api/send.js", import.meta.url), "utf8");
+  const headerModule = await readFile(new URL("../lib/services/list-unsubscribe.js", import.meta.url), "utf8");
 
-  // RFC 8058: List-Unsubscribe-Post is only valid alongside an https URI.
-  // Declaring it against a mailto alone gets no native control in Gmail.
-  assert.match(sendRoute, /buildUnsubscribeUrl\(item\.email, unsubscribeOrigin\)/);
-  assert.match(sendRoute, /'List-Unsubscribe': `<\$\{unsubUrl\}>, <\$\{unsubMailto\}>`/);
-  assert.match(sendRoute, /'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click'/);
-
-  const oneClickIndex = sendRoute.indexOf("List-Unsubscribe=One-Click");
-  const fallbackIndex = sendRoute.indexOf("{ 'List-Unsubscribe': `<${unsubMailto}>` }");
+  assert.match(sendRoute, /buildListUnsubscribeHeaders\(\{/);
+  assert.match(sendRoute, /origin: unsubscribeOrigin/);
+  assert.match(headerModule, /'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click'/);
+  assert.match(headerModule, /'List-Unsubscribe': `<\$\{mailto\}>`/);
   assert.ok(
-    fallbackIndex > oneClickIndex,
-    "without a signing key the mail must fall back to mailto and NOT claim one-click",
+    headerModule.indexOf("List-Unsubscribe=One-Click") < headerModule.indexOf("'List-Unsubscribe': `<${mailto}>`"),
+    "without an https link the header must be mailto only and must not claim one-click",
   );
 });
 

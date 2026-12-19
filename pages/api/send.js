@@ -20,6 +20,7 @@ import { threadHeaders } from '../../lib/services/send-thread.js'
 import { createSenderGate, senderPoolAtCapacity } from '../../lib/services/sender-gate.js'
 import { createSmtpTransporter } from '../../lib/services/smtp.js'
 import { buildEmailFooter } from '../../lib/services/email-footer.js'
+import { mergeTemplate } from '../../lib/services/email-render.js'
 import { blockingSuppression, loadSuppressionRows } from '../../lib/services/send-block.js'
 import { isPermanentRecipientFailure } from '../../lib/services/smtp-failure.js'
 import { stopContactForBounce } from '../../lib/services/stop-contact.js'
@@ -34,32 +35,6 @@ const supabase = createClient(
 )
 
 const MAX_STEP_FALLBACK = 10   // safety bound if a template lookup ever fails
-
-// ── TEMPLATE MERGE ───────────────────────────────────────────
-// Supports both the aesthetic variables (practice_name, sender_name) and
-// the HVAC/ColdIQ variables (company, signature, personalized_line, etc.).
-function mergeTemplate(text, contact, sender) {
-  const area = contact.area || contact.city || 'South Florida'
-  const fallbackPersonalizedParagraph = contact.campaign === 'aesthetic'
-    ? `I came across ${contact.practice_name || 'your practice'} while reviewing local aesthetics teams.`
-    : 'I came across your company while looking at HVAC shops in the area.'
-  return (text || '')
-    .replace(/{{first_name}}/g,             contact.first_name    || 'there')
-    .replace(/{{last_name}}/g,              contact.last_name     || '')
-    .replace(/{{practice_name}}/g,          contact.practice_name || 'your practice')
-    .replace(/{{company}}/g,                contact.company || contact.practice_name || 'your company')
-    .replace(/{{sender_name}}/g,            sender.name)
-    .replace(/{{signature}}/g,              sender.signature || sender.name)
-    .replace(/{{personalized_line}}/g,      contact.personalized_line ||
-             'I came across your company while looking at HVAC shops in the area.')
-    .replace(/{{personalized_paragraph}}/g, contact.personalized_paragraph ||
-             contact.personalized_line ||
-             fallbackPersonalizedParagraph)
-    .replace(/{{pain_point}}/g,             contact.pain_point || 'scheduling and dispatch')
-    .replace(/{{area}}/g,                   area)
-    .replace(/{{website_observation}}/g,    contact.website_observation ||
-             'There are a few quick wins that could help it convert more visitors into booked calls.')
-}
 
 async function applyRamp(senders) {
   const ids = (senders || []).map((sender) => sender.id).filter(Boolean)
@@ -473,22 +448,32 @@ export default async function handler(req, res) {
 
         // Log the send. If the threading column is not migrated yet, keep
         // the row so this message is not retried as a brand-new first touch.
+        const { data: templateRow } = await supabase
+          .from('templates')
+          .select('id')
+          .eq('sequence_id', item.sequence_id)
+          .eq('step', item.step)
+          .maybeSingle()
         // `id` is the tracking id; `message_id` below is the SMTP Message-ID.
         const logRow = {
           id:            sendLogId,
           enrollment_id: item.enrollment_id,
           contact_id:    item.contact_id,
           sender_id:     sender.id,
+          template_id:   templateRow?.id || null,
           step:          item.step,
           subject:       subject,
           status:        'sent',
-          message_id:    sentInfo?.messageId || null
+          message_id:    sentInfo?.messageId || null,
+          body:          body + footer
         }
         const inserted = await supabase.from('send_log').insert(logRow)
-        if (inserted.error && /message_id/.test(inserted.error.message || '')) {
-          const withoutMessageId = { ...logRow }
-          delete withoutMessageId.message_id
-          await supabase.from('send_log').insert(withoutMessageId)
+        if (inserted.error && /message_id|body|template_id/.test(inserted.error.message || '')) {
+          const fallback = { ...logRow }
+          if (/message_id/.test(inserted.error.message || '')) delete fallback.message_id
+          if (/body/.test(inserted.error.message || '')) delete fallback.body
+          if (/template_id/.test(inserted.error.message || '')) delete fallback.template_id
+          await supabase.from('send_log').insert(fallback)
         }
         if (sender.warmed && !sender.warmed_at) {
           await supabase

@@ -3,6 +3,8 @@ import "server-only";
 import { createClient } from "@supabase/supabase-js";
 
 import { loadNotifications } from "@/lib/services/notifications.js";
+import { loadContactThread } from "@/lib/services/contact-thread.js";
+import { loadRepliesInbox } from "@/lib/services/replies-inbox.js";
 import { isUsableEnvironmentValue } from "@/lib/services/smtp.js";
 import { activeWarmupDay, warmupProgress } from "@/lib/services/warmup";
 
@@ -13,6 +15,7 @@ export type DashboardBrandMetrics = {
   queued: number;
   replied: number;
   sentToday: number;
+  sentTotal: number;
 };
 
 export type DashboardQueueItem = {
@@ -52,6 +55,7 @@ export type HeldFirstTouchBatch = {
 
 export type DashboardSentMail = {
   campaign: string;
+  contactId: string | null;
   id: string;
   mailbox: string;
   recipient: string;
@@ -207,7 +211,62 @@ export type DashboardNotifications = {
   unread: number;
 };
 
+export type DashboardReplyInboxItem = {
+  campaign: string;
+  company: string | null;
+  contactId: string | null;
+  email: string | null;
+  fromEmail: string | null;
+  id: string;
+  key: string;
+  kind: "auto_reply" | "human_reply" | "review";
+  label: string;
+  mailbox: string | null;
+  name: string;
+  preview: string;
+  read: boolean;
+  receivedAt: string | null;
+  receivedAtEt: string | null;
+  sequenceName: string | null;
+  subject: string | null;
+  tab: "all" | "auto" | "human" | "review";
+  word: string;
+};
+
+export type DashboardRepliesInbox = {
+  available: boolean;
+  items: DashboardReplyInboxItem[];
+  readStateAvailable: boolean;
+  unread: number;
+  unreadHuman: number;
+};
+
 const emptyNotifications: DashboardNotifications = { items: [], readStateAvailable: false, unavailable: [], unread: 0 };
+const emptyRepliesInbox: DashboardRepliesInbox = { available: false, items: [], readStateAvailable: false, unread: 0, unreadHuman: 0 };
+
+export type DashboardThreadItem = {
+  body: string | null;
+  bodyNote: string | null;
+  id: string;
+  kind: string;
+  label: string;
+  mailbox: string | null;
+  messageId: string | null;
+  occurredAt: string | null;
+  occurredAtEt: string | null;
+  subject: string | null;
+  tone: string;
+  word: string;
+};
+
+export type DashboardContactThread = {
+  available: boolean;
+  contact: { company: string | null; email: string; id: string; name: string } | null;
+  items: DashboardThreadItem[];
+  lastInboundMessageId: string | null;
+  lastSubject: string | null;
+  mailbox: string | null;
+};
 
 export async function getNotificationsData(): Promise<DashboardNotifications> {
   const supabaseUrl = process.env.SUPABASE_URL || "";
@@ -221,6 +280,40 @@ export async function getNotificationsData(): Promise<DashboardNotifications> {
   } catch (error) {
     console.error("Notifications load failed", error);
     return emptyNotifications;
+  }
+}
+
+export async function getRepliesInboxData(): Promise<DashboardRepliesInbox> {
+  const supabaseUrl = process.env.SUPABASE_URL || "";
+  const supabaseServiceKey = process.env.SUPABASE_SERVICE_KEY || "";
+  if (!isUsableEnvironmentValue(supabaseUrl) || !isUsableEnvironmentValue(supabaseServiceKey)) {
+    return { ...emptyRepliesInbox, available: true, readStateAvailable: true };
+  }
+  const supabase = createClient(supabaseUrl, supabaseServiceKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  try {
+    return (await loadRepliesInbox(supabase)) as DashboardRepliesInbox;
+  } catch (error) {
+    console.error("Replies inbox load failed", error);
+    return emptyRepliesInbox;
+  }
+}
+
+export async function getContactThreadData(contactId: string | null): Promise<DashboardContactThread> {
+  const empty: DashboardContactThread = { available: false, contact: null, items: [], lastInboundMessageId: null, lastSubject: null, mailbox: null };
+  if (!contactId) return empty;
+  const supabaseUrl = process.env.SUPABASE_URL || "";
+  const supabaseServiceKey = process.env.SUPABASE_SERVICE_KEY || "";
+  if (!isUsableEnvironmentValue(supabaseUrl) || !isUsableEnvironmentValue(supabaseServiceKey)) return empty;
+  const supabase = createClient(supabaseUrl, supabaseServiceKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  try {
+    return (await loadContactThread(supabase, contactId)) as DashboardContactThread;
+  } catch (error) {
+    console.error("Contact thread load failed", error);
+    return empty;
   }
 }
 
@@ -278,6 +371,7 @@ type ContactRelation = {
   company: string | null;
   email: string;
   first_name: string | null;
+  id?: string;
   last_name: string | null;
   practice_name: string | null;
 };
@@ -400,7 +494,7 @@ type RawSentMetric = {
 };
 
 function emptyBrandMetrics(): DashboardBrandMetrics {
-  return { active: 0, bounced: 0, held: 0, queued: 0, replied: 0, sentToday: 0 };
+  return { active: 0, bounced: 0, held: 0, queued: 0, replied: 0, sentToday: 0, sentTotal: 0 };
 }
 
 function createEmptyDashboardData(errorMessage: string | null): DashboardData {
@@ -580,14 +674,15 @@ export async function getDashboardData(): Promise<DashboardData> {
         .select("sequence_id,sequence:sequences(name,campaign)")
         .eq("status", "held").eq("current_step", 1).limit(2000),
       supabase.from("send_log")
-        .select("id,step,sent_at,subject,contact:contacts(email,first_name,last_name),sender:senders(email,campaign),enrollment:enrollments(sequence:sequences(name))")
+        .select("id,step,sent_at,subject,contact:contacts(id,email,first_name,last_name),sender:senders(email,campaign),enrollment:enrollments(sequence:sequences(name))")
         .eq("status", "sent").gte("step", 1).order("sent_at", { ascending: false }).limit(200),
+      supabase.from("send_log").select("sender:senders(campaign)").eq("status", "sent"),
     ]);
 
     const [pipelineResult, sequenceResult, contactCountResult, queueResult, holdResult,
       activityResult, replyResult, senderResult,
       sentTodayResult, failedTodayResult, sentMonthResult, repliedMonthResult,
-      heldFirstTouchResult, sentMailResult] = results;
+      heldFirstTouchResult, sentMailResult, sentTotalResult] = results;
     const queryErrors = results.map((result) => result.error).filter(Boolean);
     if (queryErrors.length > 0) {
       throw new Error(queryErrors.map((error) => error?.message).join("; "));
@@ -702,6 +797,7 @@ export async function getDashboardData(): Promise<DashboardData> {
       const recipientName = getDisplayName(contact);
       return {
         campaign: sender?.campaign || sequence?.campaign || "general",
+        contactId: contact?.id || null,
         id: item.id,
         mailbox: sender?.email || "Unknown mailbox",
         recipient: contact?.email || "",
@@ -798,6 +894,10 @@ export async function getDashboardData(): Promise<DashboardData> {
     for (const item of sentTodayRows) {
       const sender = getSingleRelation(item.sender);
       addMetric(brandMetrics, sender?.campaign || "general", "sentToday");
+    }
+    for (const item of (sentTotalResult.data || []) as unknown as RawSentMetric[]) {
+      const sender = getSingleRelation(item.sender);
+      addMetric(brandMetrics, sender?.campaign || "general", "sentTotal");
     }
 
     const activeSenders = senders.filter((sender) => sender.active);

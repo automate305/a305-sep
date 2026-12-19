@@ -26,6 +26,8 @@ import {
   getleadsConfigured,
 } from "@/lib/services/getleads.js";
 import { loadNotifications, markNotificationsRead } from "@/lib/services/notifications.js";
+import { sendManualReply } from "@/lib/services/manual-reply.js";
+import { loadRepliesInbox, replyNotificationKeys } from "@/lib/services/replies-inbox.js";
 import { loadSuppressionRows, suppressionBlocks } from "@/lib/services/send-block.js";
 import {
   SUPPRESSION_SOURCES,
@@ -97,8 +99,6 @@ export type SmtpReadinessResult = {
     status: "needs credentials" | "ready" | "unavailable";
   }>;
 };
-export type { WarmupResult };
-
 const enrollmentIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const sequenceNamePattern = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
 const allowedCampaigns = new Set(["aesthetic", "hvac"]);
@@ -144,7 +144,48 @@ export async function markNotificationsReadAction(keys: string[] | "all"): Promi
   const result = await markNotificationsRead(supabase, targetKeys);
   if (!result.ok) return { message: "Read state could not be saved. Apply the notifications migration.", ok: false };
   revalidatePath("/", "layout");
+  revalidatePath("/replies");
   return { message: `${result.marked} marked read.`, ok: true };
+}
+
+// Marks reply inbox items read. "all" marks every reply the inbox currently lists.
+export async function markReplyNotificationsReadAction(keys: string[] | "all"): Promise<NotificationReadResult> {
+  if (!(await hasDashboardAccess())) return { message: "Dashboard session expired. Unlock it again.", ok: false };
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) return { message: "Supabase is not configured.", ok: false };
+  const targetKeys = keys === "all"
+    ? replyNotificationKeys((await loadRepliesInbox(supabase)).items)
+    : keys;
+  const result = await markNotificationsRead(supabase, targetKeys);
+  if (!result.ok) return { message: "Read state could not be saved. Apply the notifications migration.", ok: false };
+  revalidatePath("/", "layout");
+  revalidatePath("/replies");
+  return { message: `${result.marked} marked read.`, ok: true };
+}
+
+export type ManualReplyResult = { message: string; ok: boolean };
+
+// Human-clicked reply from the thread view. Never called by a cron.
+export async function sendManualReplyAction(input: {
+  body: string;
+  confirm: string;
+  contactId: string;
+  mailbox: string;
+  subject: string;
+  threadMessageId: string | null;
+}): Promise<ManualReplyResult> {
+  if (!(await hasDashboardAccess())) return { message: "Dashboard session expired. Unlock it again.", ok: false };
+  if (input.confirm !== "send-manual-reply") return { message: "Confirm Send before this reply goes out.", ok: false };
+  if (!enrollmentIdPattern.test(input.contactId)) return { message: "Choose a valid contact.", ok: false };
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) return { message: "Supabase is not configured.", ok: false };
+  const result = await sendManualReply(supabase, input);
+  if (result.ok) {
+    revalidatePath("/replies");
+    revalidatePath("/sent");
+    revalidatePath("/thread");
+  }
+  return result;
 }
 
 export async function lockDashboard(): Promise<void> {

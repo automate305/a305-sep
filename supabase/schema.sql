@@ -445,8 +445,11 @@ create table if not exists send_log (
   -- 'sent' | 'bounced' | 'failed' | 'opened' | 'replied'
   sent_at       timestamptz default now(),
   error_message text,
-  message_id    text
+  message_id    text,
+  body          text
 );
+
+alter table send_log add column if not exists body text;
 
 alter table send_log add column if not exists message_id text;
 
@@ -501,8 +504,11 @@ create table if not exists inbound_events (
   received_at timestamptz not null default now(),
   subject     text,
   detail      jsonb not null default '{}'::jsonb,
+  body        text,
   created_at  timestamptz not null default now()
 );
+
+alter table inbound_events add column if not exists body text;
 
 create index if not exists inbound_events_received_at_idx
   on inbound_events (received_at desc);

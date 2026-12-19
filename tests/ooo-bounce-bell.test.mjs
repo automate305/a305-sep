@@ -389,7 +389,7 @@ test("the bell lists replies, out-of-office, bounces, failed sends and blocked r
   const ooo = result.items[0];
   assert.equal(ooo.category, "auto_reply");
   assert.equal(ooo.contact, "Pat Lee");
-  assert.equal(ooo.href, "/contacts?q=pat%40acme.test");
+  assert.equal(ooo.href, "/replies?id=e1");
   assert.match(ooo.reason, /paused until Fri, Dec 11/);
   assert.equal(ooo.occurredAtEt, "Dec 3, 10:00 AM ET");
   assert.equal(result.items[1].label, "Hard bounce");

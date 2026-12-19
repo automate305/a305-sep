@@ -4,12 +4,15 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
-import { approveHeldFirstTouches, lockDashboard, reviewHeldMessage, runDomainAuthenticationCheck, runSmtpReadinessCheck, runWarmup, startGoogleWarmup, startWarmup, type DomainAuthenticationResult, type DomainCheckEntry, type SmtpReadinessResult, type WarmupResult } from "@/app/actions";
+import { approveHeldFirstTouches, lockDashboard, reviewHeldMessage, runDomainAuthenticationCheck, runSmtpReadinessCheck, runWarmup, startGoogleWarmup, startWarmup, type DomainAuthenticationResult, type DomainCheckEntry, type SmtpReadinessResult } from "@/app/actions";
+import type { WarmupResult } from "@/lib/services/warmup";
 import { BrandSwitcher } from "@/components/dashboard/brand-switcher";
 import { LinkedInReviewPanel, type LinkedInQueueItem } from "@/components/dashboard/linkedin-review-panel";
 import { ContactEnrollmentPanel } from "@/components/dashboard/contact-enrollment-panel";
 import { ContactsPagePanel } from "@/components/dashboard/contacts-page-panel";
 import { NotificationBell } from "@/components/dashboard/notification-bell";
+import { RepliesInboxPanel } from "@/components/dashboard/replies-inbox-panel";
+import { ThreadPanel } from "@/components/dashboard/thread-panel";
 import { SequenceBuilderPanel } from "@/components/dashboard/sequence-builder-panel";
 import { brandCode, brandsFromCampaigns } from "@/lib/brands";
 import type {
@@ -17,10 +20,12 @@ import type {
   DashboardContact,
   DashboardNotifications,
   DashboardQueueItem,
+  DashboardContactThread,
+  DashboardRepliesInbox,
   DashboardSender,
 } from "@/lib/services/dashboard";
 
-export type DashboardView = "activity" | "approvals" | "contacts" | "infrastructure" | "linkedin" | "overview" | "pipeline" | "sent" | "sequences";
+export type DashboardView = "activity" | "approvals" | "contacts" | "infrastructure" | "linkedin" | "overview" | "pipeline" | "replies" | "sent" | "sequences" | "thread";
 
 type IconName = "activity" | "arrow" | "check" | "clock" | "edit" | "inbox" | "mail" | "pipeline" | "shield" | "users";
 
@@ -111,11 +116,12 @@ function EmptyState({ copy, title }: { copy: string; title: string }) {
   );
 }
 
-function KpiTile({ label, tone, value }: { label: string; tone?: string; value: number }) {
+function KpiTile({ label, subtitle, tone, value }: { label: string; subtitle?: string; tone?: string; value: number }) {
   return (
     <article className={`kpi-tile ${tone || ""}`}>
       <span>{label}</span>
       <strong>{value.toLocaleString()}</strong>
+      {subtitle ? <small className="kpi-subtitle">{subtitle}</small> : null}
       <i />
     </article>
   );
@@ -153,6 +159,9 @@ export function OutreachDashboard({
   linkedinError = null,
   linkedinItems = [],
   notifications,
+  repliesInbox,
+  selectedReplyId = null,
+  thread = null,
   view,
 }: {
   contacts: DashboardContact[];
@@ -161,6 +170,9 @@ export function OutreachDashboard({
   linkedinError?: string | null;
   linkedinItems?: LinkedInQueueItem[];
   notifications: DashboardNotifications;
+  repliesInbox: DashboardRepliesInbox;
+  selectedReplyId?: string | null;
+  thread?: DashboardContactThread | null;
   view: DashboardView;
 }) {
   const router = useRouter();
@@ -196,6 +208,9 @@ export function OutreachDashboard({
   const filteredSenders = dashboardData.senders.filter(
     (sender) => matchesBrand(sender.campaign) && (sender.dailyLimit > 0 || sender.active),
   );
+  const unreadReplies = repliesInbox.items.filter(
+    (item) => item.kind === "human_reply" && !item.read && matchesBrand(item.campaign),
+  ).length;
   const warmingSenders = filteredSenders.filter((sender) => !sender.warmed && sender.dailyLimit > 0);
   const topScoringSender = filteredSenders
     .filter((sender) => sender.healthScore !== null)
@@ -287,7 +302,7 @@ export function OutreachDashboard({
 
   const kpis = [
     { label: "Replies", tone: "violet", value: selectedMetrics.replied },
-    { label: "Sent today", tone: "green", value: selectedMetrics.sentToday },
+    { label: "Total sent", subtitle: `${selectedMetrics.sentToday.toLocaleString()} today`, tone: "green", value: selectedMetrics.sentTotal },
     { label: "Queued today", tone: "blue", value: selectedMetrics.queued },
     { label: "Held", tone: "amber", value: selectedMetrics.held },
     { label: "Active enrollments", tone: "violet", value: selectedMetrics.active },
@@ -306,6 +321,7 @@ export function OutreachDashboard({
           <Link className={view === "approvals" ? "active" : ""} href="/approvals"><Icon name="shield" />Approvals<span>{selectedMetrics.held}</span></Link>
           <Link className={view === "linkedin" ? "active" : ""} href="/linkedin"><Icon name="users" />LinkedIn</Link>
           <Link className={view === "sent" ? "active" : ""} href="/sent"><Icon name="check" />Sent</Link>
+          <Link className={view === "replies" ? "active" : ""} href="/replies"><Icon name="mail" />Replies{unreadReplies > 0 ? <span>{unreadReplies}</span> : null}</Link>
           <Link className={view === "infrastructure" ? "active" : ""} href="/infrastructure"><Icon name="inbox" />Infrastructure</Link>
           <Link className={view === "activity" ? "active" : ""} href="/activity"><Icon name="mail" />Activity</Link>
         </nav>
@@ -335,7 +351,7 @@ export function OutreachDashboard({
           {dashboardData.errorMessage ? <div className="configuration-banner" role="status"><strong>Live data unavailable</strong><span>{dashboardData.errorMessage}</span></div> : null}
 
           {view === "overview" && <section aria-label="Key performance indicators" className="kpi-grid">
-            {kpis.map((kpi) => <KpiTile key={kpi.label} {...kpi} />)}
+            {kpis.map((kpi) => <KpiTile key={kpi.label} label={kpi.label} subtitle={"subtitle" in kpi ? kpi.subtitle : undefined} tone={kpi.tone} value={kpi.value} />)}
           </section>}
 
           {view === "overview" && <ContactEnrollmentPanel
@@ -417,11 +433,15 @@ export function OutreachDashboard({
             </section>
           </div>}
 
+          {view === "replies" && <RepliesInboxPanel inbox={repliesInbox} key={selectedReplyId || "replies"} matchesBrand={matchesBrand} selectedId={selectedReplyId} />}
+
+          {view === "thread" && <ThreadPanel thread={thread} />}
+
           {view === "sent" && <section className="panel" id="sent">
             <div className="panel-heading"><div><p className="section-kicker">PROSPECT MAIL</p><h2>Sent</h2></div><span>{filteredSent.length} shown</span></div>
             {filteredSent.length > 0 ? (
               <div className="table-scroll"><table><thead><tr><th>When (America/New_York)</th><th>Mailbox</th><th>Recipient</th><th>Sequence</th><th>Step</th></tr></thead><tbody>
-                {filteredSent.map((item) => <tr key={item.id}><td><time dateTime={item.sentAt}>{formatEasternDateTime(item.sentAt)}</time></td><td>{item.mailbox}</td><td><strong>{item.recipientName}</strong><br />{item.recipient}</td><td><SequenceName value={item.sequenceName} /></td><td>{item.step}</td></tr>)}
+                {filteredSent.map((item) => <tr key={item.id}><td><time dateTime={item.sentAt}>{formatEasternDateTime(item.sentAt)}</time></td><td>{item.mailbox}</td><td>{item.contactId ? <Link href={`/thread?contact=${encodeURIComponent(item.contactId)}`}><strong>{item.recipientName}</strong><br />{item.recipient}</Link> : <><strong>{item.recipientName}</strong><br />{item.recipient}</>}</td><td><SequenceName value={item.sequenceName} /></td><td>{item.step}</td></tr>)}
               </tbody></table></div>
             ) : <EmptyState title="No prospect email sent yet" copy="Each send shows the mailbox, recipient, sequence, step, and Eastern time." />}
           </section>}

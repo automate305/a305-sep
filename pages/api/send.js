@@ -432,8 +432,9 @@ export default async function handler(req, res) {
             }
           : { 'List-Unsubscribe': `<${unsubMailto}>` }
 
-        // Visible footer is reply-only opt-out text. The https unsubscribe
-        // URL stays in List-Unsubscribe headers, never in the body. Campaign
+        // Visible footer is the reply-only opt-out line plus the sender's
+        // postal address (CAN-SPAM). The https unsubscribe URL stays in
+        // List-Unsubscribe headers, never in the body. Campaign
         // mail is text-only: no html part, so a client cannot render a link
         // that is not in the plain text.
         const footer = buildEmailFooter()

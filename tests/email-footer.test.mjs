@@ -2,17 +2,18 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { EMAIL_FOOTER_TEXT, buildEmailFooter } from "../lib/services/email-footer.js";
+import { EMAIL_FOOTER_TEXT, SENDER_POSTAL_ADDRESS, buildEmailFooter } from "../lib/services/email-footer.js";
 
 const LINK = "https://outbox.automate305.com/api/unsubscribe?token=abc";
-const FOOTER = `\n\n---\n${EMAIL_FOOTER_TEXT}`;
+const FOOTER = `\n\n---\n${EMAIL_FOOTER_TEXT}\n${SENDER_POSTAL_ADDRESS}`;
 
 function hasVisibleLink(text) {
   return /https?:\/\//i.test(text) || /<a\s/i.test(text);
 }
 
-test("the footer is the reply-unsubscribe line only", () => {
+test("the footer is the reply-unsubscribe line and the postal address", () => {
   assert.equal(EMAIL_FOOTER_TEXT, 'Not interested? Just reply "unsubscribe" and I\'ll take you off the list.');
+  assert.equal(SENDER_POSTAL_ADDRESS, "Automate305, 12864 Biscayne Blvd, PMB #2203, North Miami, FL 33181");
   assert.equal(buildEmailFooter(), FOOTER);
   // Leftover arguments from the old link-and-address API must not come back.
   assert.equal(buildEmailFooter({ campaign: "hvac", unsubscribeUrl: LINK }), FOOTER);
@@ -20,7 +21,7 @@ test("the footer is the reply-unsubscribe line only", () => {
   assert.equal(buildEmailFooter({ campaign: undefined, unsubscribeUrl: null }), FOOTER);
 });
 
-test("generated email bodies have no URL, HTML link, or postal address line", () => {
+test("generated email bodies carry the postal address and no URL or HTML link", () => {
   const body = [
     "Hey Pat,",
     "",
@@ -35,13 +36,12 @@ test("generated email bodies have no URL, HTML link, or postal address line", ()
   assert.doesNotMatch(text, /https?:\/\//i);
   assert.doesNotMatch(text, /<a\s/i);
   assert.doesNotMatch(text, /Sent by /);
-  assert.doesNotMatch(text, /12864 Biscayne/);
-  assert.doesNotMatch(text, /PMB #2203/);
+  assert.match(text, /12864 Biscayne Blvd, PMB #2203, North Miami, FL 33181/);
   assert.doesNotMatch(text, /[—–]/);
   // A bare domain in the signature is allowed. A scheme or anchor tag is not.
   assert.match(text, /automate305\.com/);
-  assert.ok(text.endsWith(EMAIL_FOOTER_TEXT));
-  assert.match(text, /\n---\nNot interested\? Just reply "unsubscribe"/);
+  assert.ok(text.endsWith(SENDER_POSTAL_ADDRESS));
+  assert.match(text, /\n---\nNot interested\? Just reply "unsubscribe".*\nAutomate305, 12864 Biscayne/);
 });
 
 test("the send handler appends the footer and sends a text-only body", async () => {

@@ -269,8 +269,10 @@ Two further gates sit in front of it in production:
   `CAMPAIGN_AUTOMATION_ENABLED === 'true'`, then calls `/api/readiness` per
   queued campaign and only sends for campaigns where **every** active sender
   with `daily_limit > 0` is credentialed, SMTP-verified and `warmed`.
-- `/api/send` holds an enrollment (`hold_reason: 'Template failed copy
-  safeguards'`) if the merged subject is not 3–4 words, or any merge field is
+- `/api/send` holds an enrollment if required personalization is missing
+  (`hold_reason: 'Missing personalized_line'`, `'Missing personalized_paragraph'`,
+  or `'Missing website_observation'`), or with `hold_reason: 'Template failed copy
+  safeguards'` if the merged subject is not 3–4 words, or any merge field is
   unresolved, or the body contains an em dash.
 
 What Phase 1 still has to add: `pickSender` and `readiness` live in two files

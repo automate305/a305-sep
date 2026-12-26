@@ -20,7 +20,7 @@ import { threadHeaders } from '../../lib/services/send-thread.js'
 import { createSenderGate, senderPoolAtCapacity } from '../../lib/services/sender-gate.js'
 import { createSmtpTransporter } from '../../lib/services/smtp.js'
 import { buildEmailFooter } from '../../lib/services/email-footer.js'
-import { mergeTemplate } from '../../lib/services/email-render.js'
+import { copySafeguardHoldReason, mergeTemplate } from '../../lib/services/email-render.js'
 import { blockingSuppression, loadSuppressionRows } from '../../lib/services/send-block.js'
 import { isPermanentRecipientFailure } from '../../lib/services/smtp-failure.js'
 import { stopContactForBounce } from '../../lib/services/stop-contact.js'
@@ -374,20 +374,26 @@ export default async function handler(req, res) {
         const subject = mergeTemplate(item.subject, item, sender).toLowerCase()
         let body = mergeTemplate(item.body_text, item, sender)
 
-        // Fail closed before SMTP if a template contains an unknown merge field.
-        const subjectWordCount = subject.split(/\s+/).filter(Boolean).length
-        if (/{{[^}]+}}/.test(subject) || /{{[^}]+}}/.test(body) || body.includes('—') || subjectWordCount < 3 || subjectWordCount > 4) {
+        // Fail closed before SMTP if required personalization is missing,
+        // a merge field is unresolved, the body has an em dash, or the
+        // subject is not 3-4 words.
+        const holdReason = copySafeguardHoldReason({
+          body,
+          subject,
+          templates: [item.subject, item.body_text]
+        })
+        if (holdReason) {
           await supabase
             .from('enrollments')
             .update({
               status: 'held',
-              hold_reason: 'Template failed copy safeguards',
+              hold_reason: holdReason,
               held_at: new Date().toISOString()
             })
             .eq('id', item.enrollment_id)
           results.skipped.push({
             email: item.email,
-            reason: 'Template failed copy safeguards'
+            reason: holdReason
           })
           continue
         }

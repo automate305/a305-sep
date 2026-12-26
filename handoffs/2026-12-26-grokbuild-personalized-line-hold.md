@@ -1,0 +1,29 @@
+# Handoff — personalized-line-hold — grokbuild — 2026-12-26
+- Task ID and owner: personalized-line-hold. Implementation by this cloud agent; independent review still required before merge.
+- Objective, scope and acceptance criteria: Stop Outbox from sending Step 1 copy with a hardcoded HVAC `personalized_line` fallback. Empty, null, or whitespace `personalized_line`, `personalized_paragraph`, or `website_observation` on a template that uses that field must hold the enrollment. Templates that do not use those fields must still render. Existing copy safeguards stay in place.
+- Branch/commit or document path: `cursor/personalized-line-hold-0ece`. Cloud-agent branch naming required `cursor/<name>-0ece`; `AGENTS.md` prefers `claude/...`, `codex/...`, or `grokbuild/...`. Recorded here as an instruction conflict. Commit SHA is the PR head after push.
+- Files changed:
+  - `lib/services/email-render.js`
+  - `pages/api/send.js`
+  - `tests/email-render.test.mjs`
+  - `RECOVERY.md`
+  - `handoffs/2026-12-26-grokbuild-personalized-line-hold.md`
+- Decisions:
+  - Removed the HVAC `personalized_line` fallback, the aesthetic/HVAC `personalized_paragraph` "I came across..." fallbacks, and the generic `website_observation` fallback.
+  - Empty required personalization now leaves the original `{{...}}` token in the merged text. `/api/send` holds with `Missing personalized_line`, `Missing personalized_paragraph`, or `Missing website_observation`.
+  - `personalized_paragraph` still falls back to a populated `personalized_line`, matching `scripts/convert-contacts.js`. It does not invent generic copy.
+  - Other merge fallbacks (`first_name` → `there`, `pain_point` → `scheduling and dispatch`, `area` → `South Florida`) were left unchanged because they were outside this ticket.
+  - Dashboard reconstruction of a missing `send_log.body` can now show the unresolved token instead of filler. That is display-only; send still holds.
+- Tests / verification performed (actual results):
+  - Reproduced on `main`: empty `personalized_line` rendered `I came across your company while looking at HVAC shops in the area.` and left no unresolved token, so copy safeguards passed.
+  - `node --test tests/email-render.test.mjs`: 9/9 pass after the fix. The same file failed on the old fallback before the render change.
+  - `npm test`: 277/277 pass, 0 fail.
+  - `npx eslint lib/services/email-render.js pages/api/send.js tests/email-render.test.mjs`: clean.
+  - `npm run typecheck`: pass.
+  - `npm run lint`: 2 preexisting errors on `main` in `tests/li-intent.test.mjs` (`no-regex-spaces`) and `tests/mcp-server.test.mjs` (`socket` unused). Not introduced by this change.
+- Risks, blockers, unknowns or required approvals:
+  - Independent review is still required. Do not merge from this agent.
+  - No production deploy, cron change, or live send.
+  - Contacts already enrolled with empty personalization will start holding on the next send instead of receiving filler. Operators need to fill the field or skip the hold.
+  - Cam still owns production release.
+- Next owner and exact next action: Codex reviews the PR, confirms hold reasons and campaign isolation, and reports findings. Cam decides merge and any production deploy.

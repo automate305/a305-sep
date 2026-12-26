@@ -1,7 +1,7 @@
 # Handoff — personalized-line-hold — grokbuild — 2026-12-26
 - Task ID and owner: personalized-line-hold. Implementation by this cloud agent; independent review still required before merge.
 - Objective, scope and acceptance criteria: Stop Outbox from sending Step 1 copy with a hardcoded HVAC `personalized_line` fallback. Empty, null, or whitespace `personalized_line`, `personalized_paragraph`, or `website_observation` on a template that uses that field must hold the enrollment. Templates that do not use those fields must still render. Existing copy safeguards stay in place.
-- Branch/commit or document path: `cursor/personalized-line-hold-0ece`. Cloud-agent branch naming required `cursor/<name>-0ece`; `AGENTS.md` prefers `claude/...`, `codex/...`, or `grokbuild/...`. Recorded here as an instruction conflict. Commit SHA is the PR head after push.
+- Branch/commit or document path: `cursor/personalized-line-hold-0ece` at `3f42425ac72f3234e36dfbdbcc631cbdd0cc4e00`. Cloud-agent branch naming required `cursor/<name>-0ece`; `AGENTS.md` prefers `claude/...`, `codex/...`, or `grokbuild/...`. Recorded here as an instruction conflict.
 - Files changed:
   - `lib/services/email-render.js`
   - `pages/api/send.js`

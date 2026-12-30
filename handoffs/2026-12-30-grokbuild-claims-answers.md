@@ -1,7 +1,7 @@
 # Handoff — claims-answers — grokbuild — 2026-12-30
 - Task ID and owner: claims-answers. Implemented by GrokBuild for Cam. Independent review still required.
 - Objective, scope and acceptance criteria: Add an aesthetic-campaign claims and answers review surface. Cam can import a private knowledge pack, read claims and answers with citations, ask a new question, and approve or reject items one by one with reviewer and time. New output stays pending. Citations must match source text verbatim or they are dropped. No support means unknown. MCP may list and ask. Approval stays on the dashboard. The agent has no send, enroll, template, sender, or sequence path. Approving a claim changes nothing in live sending. The public repo must not contain the real pack.
-- Branch/commit or document path: `cursor/aesthetic-claims-answers-5275`
+- Branch/commit or document path: `cursor/aesthetic-claims-answers-5275` at `2388ebf`
 - Files changed:
   - `app/claims/page.tsx`, `app/claims-actions.ts`
   - `components/dashboard/claims-review-panel.tsx`, `components/dashboard/dashboard-page.tsx`, `components/dashboard/outreach-dashboard.tsx`

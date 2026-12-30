@@ -78,3 +78,14 @@ test("keeps contact imports and sequence edits behind the dashboard session", as
   assert.doesNotMatch(contactPanel, /SUPABASE_SERVICE_KEY|WEBHOOK_SECRET|createClient/);
   assert.doesNotMatch(sequencePanel, /SUPABASE_SERVICE_KEY|WEBHOOK_SECRET|createClient/);
 });
+
+test("keeps claims review behind the dashboard session", async () => {
+  const actions = await readFile(new URL("../app/claims-actions.ts", import.meta.url), "utf8");
+  const panel = await readFile(
+    new URL("../components/dashboard/claims-review-panel.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(actions, /await hasDashboardAccess\(\)/);
+  assert.doesNotMatch(panel, /SUPABASE_SERVICE_KEY|WEBHOOK_SECRET|createClient/);
+  assert.doesNotMatch(actions, /sendMail|\/api\/send/);
+});

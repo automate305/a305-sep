@@ -18,6 +18,11 @@ out/
 contacts.json
 *.contacts.json
 
+# Private claims knowledge packs (never commit sources, skills, or answers)
+knowledge.json
+*.knowledge.json
+agent-instructions.md
+
 # Logs
 *.log
 npm-debug.log*

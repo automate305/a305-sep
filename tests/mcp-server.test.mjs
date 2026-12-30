@@ -81,6 +81,8 @@ test("lists Outbox tools and refuses a send without the confirm phrase", async (
     "linkedin_set_status",
     "linkedin_to_outbox",
     "linkedin_daily_report",
+    "outbox_claims_list",
+    "outbox_claims_ask",
   ]);
   const markSent = reader.messages[1].result.tools.find((tool) => tool.name === "linkedin_mark_sent");
   assert.deepEqual(markSent.inputSchema.required, ["message_id", "confirm"]);

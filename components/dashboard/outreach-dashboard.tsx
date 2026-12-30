@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { approveHeldFirstTouches, lockDashboard, reviewHeldMessage, runDomainAuthenticationCheck, runSmtpReadinessCheck, runWarmup, startGoogleWarmup, startWarmup, type DomainAuthenticationResult, type DomainCheckEntry, type SmtpReadinessResult } from "@/app/actions";
 import type { WarmupResult } from "@/lib/services/warmup";
 import { BrandSwitcher } from "@/components/dashboard/brand-switcher";
+import { ClaimsReviewPanel, type ClaimsBoardData } from "@/components/dashboard/claims-review-panel";
 import { LinkedInReviewPanel, type LinkedInQueueItem } from "@/components/dashboard/linkedin-review-panel";
 import { ContactEnrollmentPanel } from "@/components/dashboard/contact-enrollment-panel";
 import { ContactsPagePanel } from "@/components/dashboard/contacts-page-panel";
@@ -25,9 +26,9 @@ import type {
   DashboardSender,
 } from "@/lib/services/dashboard";
 
-export type DashboardView = "activity" | "approvals" | "contacts" | "infrastructure" | "linkedin" | "overview" | "pipeline" | "replies" | "sent" | "sequences" | "thread";
+export type DashboardView = "activity" | "approvals" | "claims" | "contacts" | "infrastructure" | "linkedin" | "overview" | "pipeline" | "replies" | "sent" | "sequences" | "thread";
 
-type IconName = "activity" | "arrow" | "check" | "clock" | "edit" | "inbox" | "mail" | "pipeline" | "shield" | "users";
+type IconName = "activity" | "arrow" | "check" | "clock" | "edit" | "inbox" | "mail" | "pipeline" | "quote" | "shield" | "users";
 
 const iconPaths: Record<IconName, string> = {
   activity: "M4 13h3l2-6 4 12 2-6h5",
@@ -38,6 +39,7 @@ const iconPaths: Record<IconName, string> = {
   inbox: "M4 5h16v14H4zM4 14h4l2 2h4l2-2h4",
   mail: "M3 6h18v12H3zM3 7l9 6 9-6",
   pipeline: "M5 4v16M5 8h8a4 4 0 0 1 4 4v8M13 5l4 3-4 3",
+  quote: "M7 7h4v6H8l-2 3V7Zm8 0h4v6h-3l-2 3V7Z",
   shield: "M12 3 5 6v5c0 4.6 2.9 8.1 7 10 4.1-1.9 7-5.4 7-10V6l-7-3Z",
   users: "M16 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm8 1a3 3 0 0 1 3 3v2",
 };
@@ -153,6 +155,7 @@ function MailboxRow({ sender }: { sender: DashboardSender }) {
 }
 
 export function OutreachDashboard({
+  claimsBoard = { answers: [], claims: [], error: null, pack: null },
   contacts,
   dashboardData,
   dashboardDate,
@@ -164,6 +167,7 @@ export function OutreachDashboard({
   thread = null,
   view,
 }: {
+  claimsBoard?: ClaimsBoardData;
   contacts: DashboardContact[];
   dashboardData: DashboardData;
   dashboardDate: string;
@@ -320,6 +324,7 @@ export function OutreachDashboard({
           <Link className={view === "sequences" ? "active" : ""} href="/sequences"><Icon name="edit" />Sequences</Link>
           <Link className={view === "approvals" ? "active" : ""} href="/approvals"><Icon name="shield" />Approvals<span>{selectedMetrics.held}</span></Link>
           <Link className={view === "linkedin" ? "active" : ""} href="/linkedin"><Icon name="users" />LinkedIn</Link>
+          <Link className={view === "claims" ? "active" : ""} href="/claims"><Icon name="quote" />Claims</Link>
           <Link className={view === "sent" ? "active" : ""} href="/sent"><Icon name="check" />Sent</Link>
           <Link className={view === "replies" ? "active" : ""} href="/replies"><Icon name="mail" />Replies{unreadReplies > 0 ? <span>{unreadReplies}</span> : null}</Link>
           <Link className={view === "infrastructure" ? "active" : ""} href="/infrastructure"><Icon name="inbox" />Infrastructure</Link>
@@ -344,7 +349,7 @@ export function OutreachDashboard({
         </header>
 
         <div className="dashboard-content">
-          {view !== "contacts" && view !== "linkedin" && (
+          {view !== "contacts" && view !== "linkedin" && view !== "claims" && (
             <BrandSwitcher activeBrand={selectedBrand} brands={brands} onChange={setActiveBrand} />
           )}
 
@@ -376,6 +381,8 @@ export function OutreachDashboard({
           />}
 
           {view === "linkedin" && <LinkedInReviewPanel error={linkedinError} items={linkedinItems} />}
+
+          {view === "claims" && <ClaimsReviewPanel board={claimsBoard} />}
 
           {view === "approvals" && <section className="panel hold-panel" id="approvals">
             <div className="panel-heading"><div><p className="section-kicker">APPROVAL MODE</p><h2>Hold queue</h2></div><span className={filteredHolds.length ? "attention-count" : ""}>{filteredHolds.length} held</span></div>

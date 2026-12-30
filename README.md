@@ -312,6 +312,8 @@ Remote MCP for Claude custom connectors: `https://outbox.automate305.com/api/mcp
 | `/api/dashboard` | GET | Read-only aggregate data for the operator dashboard |
 | `/api/li/*` | GET/POST | LinkedIn scan, score, drafts, review, hand-sent mark, and Outbox handoff |
 | `/api/mcp` | POST | Remote Streamable HTTP MCP. Bearer `MCP_BEARER_TOKEN` |
+| `/api/claims/list` | GET | Read aesthetic claims and answers. Protected. Approves nothing |
+| `/api/claims/ask` | POST | Ask a claims question. Stores a pending answer. Approves nothing |
 | `/api/cron/daily-linkedin` | GET | Daily signal scan. Bearer `CRON_SECRET`. Sends nothing |
 
 The handlers live under `pages/api/` so their public URLs and request/response
@@ -332,6 +334,20 @@ curl https://a305-sep.vercel.app/api/readiness \
 ```
 
 ---
+
+## Claims and answers
+
+The aesthetic campaign has a claims review page at `/claims`. Unlock the dashboard, open **Claims**, and import a private knowledge pack JSON. The pack is stored in service-role-only tables. It is not committed to git.
+
+Cam can read claims and answers with citations, ask a new question, and approve or reject each item. New answers stay pending. Approval records the reviewer name and time. It does not send mail, enroll contacts, or change templates, senders, or sequences.
+
+Apply `supabase/migrations/20261230_claims_answers.sql` before the first import. Import from the page, or:
+
+```bash
+node scripts/import-claims-pack.mjs --file /secure/path/knowledge-pack.json --imported-by Cam
+```
+
+Without `LI_LLM_API_KEY`, a question returns matching stored answers and verbatim source passages. MCP can list and ask. Approval stays on the dashboard.
 
 ## Operator dashboard
 

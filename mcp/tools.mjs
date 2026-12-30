@@ -244,6 +244,23 @@ export const TOOLS = [
     name: 'linkedin_daily_report',
     description: 'Counts of ICPs, signals, prospects, messages, and open reviews. Sends nothing.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'outbox_claims_list',
+    description: 'Read aesthetic campaign claims and answers with citations and review status. Does not approve, send, enroll, or change templates.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'outbox_claims_ask',
+    description: 'Ask a claims or operating question. The answer is stored as pending approval. Does not approve, send, enroll, or change templates.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        question: { type: 'string', description: 'The product-claim or operating question.' }
+      },
+      required: ['question'],
+      additionalProperties: false
+    }
   }
 ]
 
@@ -361,6 +378,19 @@ export async function callTool(name, args = {}, context = {}) {
       body: { email: args.email, hold_reason: args.hold_reason, status: args.status }
     })
     return toolResult(JSON.stringify(result.body), !result.ok)
+  }
+  if (name === 'outbox_claims_list') {
+    const result = await request('/api/claims/list')
+    return toolResult(JSON.stringify(result.body), !result.ok)
+  }
+  if (name === 'outbox_claims_ask') {
+    const question = typeof args.question === 'string' ? args.question.trim() : ''
+    if (!question) return toolResult(JSON.stringify({ error: 'question is required' }), true)
+    const result = await request('/api/claims/ask', { method: 'POST', body: { question } })
+    return toolResult(JSON.stringify(result.body), !result.ok)
+  }
+  if (name === 'outbox_claims_review' || name === 'outbox_claims_approve' || name === 'outbox_claims_reject') {
+    return toolResult(JSON.stringify({ error: 'Approval is only possible in the dashboard.' }), true)
   }
   if (name === 'outbox_send_approved') {
     if (args.confirm !== SEND_CONFIRM) {

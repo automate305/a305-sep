@@ -1,0 +1,72 @@
+{
+  "version": "synthetic-1",
+  "agent_instructions": "Answer only from the synthetic sources. Quote verbatim. Leave every item pending.",
+  "sources": [
+    {
+      "id": "src-alpha",
+      "title": "Synthetic product sheet",
+      "date": "2026-01-15",
+      "tier": "manufacturer_collateral",
+      "file": "synthetic-sheet.txt",
+      "text": "The demo unit has a handheld applicator. Sessions last twelve minutes. The kit includes two tips."
+    },
+    {
+      "id": "src-beta",
+      "title": "Synthetic operating note",
+      "date": "2026-02-01",
+      "tier": "operating_rules",
+      "file": "synthetic-ops.txt",
+      "text": "Hold every numeric performance claim until a person approves it. Do not invent a booking link."
+    }
+  ],
+  "skills": [
+    {
+      "name": "synthetic-copy-rules",
+      "text": "Keep product names as written in the sources. Do not add clinical wording."
+    }
+  ],
+  "claims": [
+    {
+      "id": "claim-1",
+      "claim": "The demo unit has a handheld applicator.",
+      "product": "clearview",
+      "proposed_wording": "The demo unit has a handheld applicator.",
+      "quote": "The demo unit has a handheld applicator.",
+      "reason": "Quoted from the synthetic product sheet.",
+      "recommendation": "use",
+      "risk": "low",
+      "source_id": "src-alpha",
+      "status": "pending_cam_approval",
+      "topic": "feature"
+    },
+    {
+      "id": "claim-2",
+      "claim": "A paraphrased claim with a bad quote.",
+      "product": "dermapen4",
+      "proposed_wording": "none",
+      "quote": "This sentence is not in any source.",
+      "reason": "Used to test citation dropping.",
+      "recommendation": "hold",
+      "risk": "high",
+      "source_id": "src-alpha",
+      "status": "pending_cam_approval",
+      "topic": "citation"
+    }
+  ],
+  "answers": [
+    {
+      "id": "answer-1",
+      "question": "How long is a session?",
+      "answer": "Sessions last twelve minutes.",
+      "basis": "sourced",
+      "citations": [
+        {
+          "source_id": "src-alpha",
+          "quote": "Sessions last twelve minutes."
+        }
+      ],
+      "playbook_ref": "synthetic",
+      "status": "pending_cam_approval"
+    }
+  ]
+}

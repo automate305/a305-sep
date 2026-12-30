@@ -1,0 +1,33 @@
+# Handoff — claims-answers — grokbuild — 2026-12-30
+- Task ID and owner: claims-answers. Implemented by GrokBuild for Cam. Independent review still required.
+- Objective, scope and acceptance criteria: Add an aesthetic-campaign claims and answers review surface. Cam can import a private knowledge pack, read claims and answers with citations, ask a new question, and approve or reject items one by one with reviewer and time. New output stays pending. Citations must match source text verbatim or they are dropped. No support means unknown. MCP may list and ask. Approval stays on the dashboard. The agent has no send, enroll, template, sender, or sequence path. Approving a claim changes nothing in live sending. The public repo must not contain the real pack.
+- Branch/commit or document path: `cursor/aesthetic-claims-answers-5275` at `2388ebf`
+- Files changed:
+  - `app/claims/page.tsx`, `app/claims-actions.ts`
+  - `components/dashboard/claims-review-panel.tsx`, `components/dashboard/dashboard-page.tsx`, `components/dashboard/outreach-dashboard.tsx`
+  - `lib/claims/*`
+  - `pages/api/claims/[action].js`
+  - `mcp/tools.mjs`
+  - `scripts/import-claims-pack.mjs`
+  - `supabase/migrations/20261230_claims_answers.sql`
+  - `tests/claims-agent.test.mjs`, `tests/claims-security.test.mjs`, `tests/dashboard-security.test.mjs`, `tests/mcp-server.test.mjs`, `tests/fixtures/claims-pack.synthetic.json`
+  - `README.md`, `.gitignore`, `app/globals.css`
+- Decisions:
+  - Store the pack in service-role-only tables `claims_knowledge_packs` and `claims_items`, with RLS on and no anon policies.
+  - Import from the dashboard upload or `scripts/import-claims-pack.mjs`. Gitignore private pack filenames.
+  - Reuse `LI_LLM_API_KEY`, `LI_LLM_BASE_URL`, and `LI_LLM_MODEL`. Without a usable key, fall back to stored answers and source passages.
+  - Dashboard session plus a reviewer name records who/when. There is no per-user login.
+  - HTTP `/api/claims/review` is refused. MCP has list and ask only.
+  - Tests and fixtures are synthetic. The real pack was not committed.
+- Tests / verification performed (actual results):
+  - `npm test`: 280/280 pass
+  - `npm run typecheck`: pass
+  - `npm run build`: pass, `/claims` present
+  - `npx eslint` on touched files: clean. Full `npm run lint` still reports two preexisting errors in `tests/li-intent.test.mjs` and `tests/mcp-server.test.mjs`
+  - Browser: `/claims` shows the lock screen when logged out. After unlock, Claims shows import, ask, reviewer, empty lists, and the no-send approval note. Nearby dashboard pages still load. Local run had no Supabase keys, so import against a live database was not exercised here.
+- Risks, blockers, unknowns or required approvals:
+  - Cam must apply the additive migration before import. This work did not apply it to production.
+  - Cam must merge and deploy before the page exists on the live dashboard.
+  - Independent review is still required. Do not merge from this agent.
+  - The real pack stays private and is loaded only after deploy.
+- Next owner and exact next action: Codex reviews the PR. After Cam approves merge and deploy, Cam applies `supabase/migrations/20261230_claims_answers.sql`, unlocks the dashboard, opens Claims, and imports the private pack.
